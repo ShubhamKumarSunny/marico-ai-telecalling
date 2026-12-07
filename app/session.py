@@ -7,6 +7,8 @@ The rules the brief calls non-negotiable are enforced here, in code, not in the 
 """
 from __future__ import annotations
 
+import re
+
 import json
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -99,6 +101,45 @@ def resolve_day(day: str, today) -> "datetime.date":
     if when < today or when > today + timedelta(days=60):
         raise ToolError(f"DATE_OUT_OF_RANGE: {when} - today is {today:%A %d %B %Y}. Use a weekday name instead.")
     return when
+
+
+
+# An order is confirmed only on a clear yes. The model passes the retailer's words; a "thank you" or a "no" after
+# the read-back is not a yes (seen in a Tamil test call: "நன்றி" was taken as confirmation).
+_YES = {
+    # Hindi / Hinglish
+    "हाँ", "हां", "हाँजी", "हांजी", "जी", "ठीक", "सही", "पक्का", "पक्की", "बिल्कुल", "बिलकुल", "चलेगा", "कन्फर्म",
+    "कंफर्म", "फाइनल", "बढ़िया", "एकदम", "haan", "haa", "han", "ha", "haanji", "ji", "theek", "thik", "sahi",
+    "pakka", "bilkul", "chalega", "final", "badhiya",
+    # English
+    "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "correct", "right", "confirm", "confirmed", "done", "fine",
+    "perfect", "absolutely", "proceed",
+    # Tamil, Marathi, Telugu, Kannada, Malayalam, Gujarati, Bengali, Assamese, Odia
+    "ஆமா", "ஆமாம்", "சரி", "ஓகே", "கன்ஃபார்ம்", "கன்பார்ம்", "हो", "होय", "बरोबर", "అవును", "అవునండి", "సరే", "ఓకే",
+    "కన్ఫర్మ్", "ಹೌದು", "ಸರಿ", "ಓಕೆ", "അതെ", "ശരി", "ഓക്കെ", "ഓക്കേ", "ഉവ്വ്", "હા", "બરાબર", "ઓકે",
+    "ઠીક", "হ্যাঁ", "হাঁ", "ঠিক", "ওকে", "হয়", "হয়", "ହଁ", "ଠିକ",
+}
+_NO = {
+    "नहीं", "नही", "मत", "रुको", "रुकिए", "nahi", "nahin", "nai", "mat", "ruko", "no", "not", "dont", "don't",
+    "wait", "cancel", "stop", "வேண்டாம்", "இல்லை", "नको", "नाही", "వద్దు", "కాదు", "ಬೇಡ", "ಇಲ್ಲ", "വേണ്ട",
+    "ഇല്ല", "ના", "નહીં", "না", "নাই", "নহয়", "ନା", "ନାହିଁ",
+}
+
+
+def _matches(tok: str, words: set[str]) -> bool:
+    if tok in words:
+        return True
+    # Indian languages add polite endings ("சரிங்க", "అవునండి", "ಹೌದುರೀ"); match the stem for longer words.
+    return not tok.isascii() and any(len(w) >= 3 and not w.isascii() and tok.startswith(w) for w in words)
+
+
+def is_clear_yes(words: str) -> bool:
+    toks = re.sub(r"[.,!?।॥\"'“”‘’()\-–—:;…]", " ", (words or "").lower()).split()
+    if not toks:
+        return False
+    yes = [_matches(t, _YES) for t in toks]
+    no = any(_matches(t, _NO) for t in toks)
+    return any(yes) and (not no or yes[0])
 
 
 class CallSession:
@@ -275,6 +316,10 @@ class CallSession:
         if self.readback_version != self.version:
             raise ToolError("READ_BACK_REQUIRED: the order changed after the last read-back (or was never read "
                             "back). Call read_back_order, read the full order, and get a fresh explicit yes.")
+        if not is_clear_yes(retailer_words):
+            self.note_guard(f"not a clear yes: {retailer_words}")
+            raise ToolError(f"NOT_A_CLEAR_YES: '{retailer_words}' is not an explicit yes to the read-back. Ask once "
+                            "more whether to confirm this order, and call confirm_order only with their yes.")
         # final re-validation against stock, in case of a concurrent change to the snapshot
         for l in self.lines.values():
             if l.quantity_units > self.store.stock_for(self.retailer.retailer_id, l.sku_id).available:

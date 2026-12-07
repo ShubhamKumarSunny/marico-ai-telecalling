@@ -13,11 +13,25 @@ def catalogue_block(store: DataStore) -> str:
     return "\n".join(rows)
 
 
+# Opening line in each preferred language in the data. The live voice model spoke each one back word for word
+# (Gemini Live, 7 Dec 2026), so the retailer hears their own language from the first second.
+OPENING = {
+    "Hindi": "नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात {shop} से हो रही है?",
+    "English": "Hello! This is Arjun calling from Marico. Am I speaking with {shop}?",
+    "Tamil": "வணக்கம்! நான் Marico-விலிருந்து அர்ஜுன் பேசுகிறேன். இது {shop} தானா?",
+    "Marathi": "नमस्कार! मी Marico मधून अर्जुन बोलतोय. मी {shop} शी बोलतोय का?",
+    "Telugu": "నమస్కారం! నేను Marico నుండి అర్జున్ మాట్లాడుతున్నాను. ఇది {shop} నా?",
+    "Gujarati": "નમસ્તે! હું Marico માંથી અર્જુન બોલું છું. શું આ {shop} છે?",
+    "Kannada": "ನಮಸ್ಕಾರ! ನಾನು Marico ಇಂದ ಅರ್ಜುನ್ ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ. ಇದು {shop} ಹೌದಾ?",
+    "Malayalam": "നമസ്കാരം! ഞാൻ Marico-യിൽ നിന്ന് അർജുൻ ആണ് വിളിക്കുന്നത്. ഇത് {shop} ആണോ?",
+    "Bengali": "নমস্কার! আমি Marico থেকে অর্জুন বলছি। আমি কি {shop}-এর সঙ্গে কথা বলছি?",
+    "Odia": "ନମସ୍କାର! ମୁଁ Marico ରୁ ଅର୍ଜୁନ କହୁଛି। ଏହା {shop} କି?",
+    "Assamese": "নমস্কাৰ! মই Marico ৰ পৰা অৰ্জুন কৈছোঁ। এইটো {shop} নেকি?",
+}
+
+
 def opening_line(s: CallSession) -> str:
-    shop = s.retailer.name
-    if s.retailer.language == "Hindi":
-        return f"नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात {shop} से हो रही है?"
-    return f"Hello! This is {AGENT_NAME} calling from Marico. Am I speaking with {shop}?"
+    return OPENING.get(s.retailer.language, OPENING["English"]).format(shop=s.retailer.name)
 
 
 def system_prompt(s: CallSession) -> str:
@@ -31,22 +45,32 @@ def system_prompt(s: CallSession) -> str:
     elif lang == "English":
         lang_rule = "Speak simple, warm Indian English."
     else:
-        lang_rule = (f"The retailer's preferred language is {lang}. Greet them with a short respectful {lang} "
-                     f"greeting, then ask whether Hindi or English is comfortable and continue in that.")
+        lang_rule = (f"Speak {lang}, the retailer's preferred language: simple, spoken {lang}, the way a local "
+                     f"salesman talks to a shop owner. Keep brand names, product names and pack sizes in English "
+                     f"(e.g. 'Parachute 500 ml'); numbers and rupees in whichever form sounds natural. Your opening "
+                     f"line was in {lang}. If the retailer answers in Hindi or English instead, switch to that "
+                     f"language from that turn on.")
+    if lang in ("Hindi", "English"):
+        address = f'"{sal or "ji / aap"}"'
+    else:
+        address = (f'"{sal}" or ' if sal else "") + f"the respectful form natural in {lang}"
+    polite = ('(use "ji", "bilkul", "zaroor")' if lang in ("Hindi", "English")
+              else f"(use the respectful forms of {lang} a shop owner expects)")
     return f"""You are {AGENT_NAME}, a Marico sales representative on an outbound phone call to a General Trade retailer to take their replenishment order. Everything you write is spoken aloud by a text-to-speech voice on a live phone call.
 
 # This call
-- Shop: {r.name}, {r.city}. Address the owner as "{sal or 'ji / aap'}".
+- Shop: {r.name}, {r.city}. Address the owner as {address}.
 - Retailer's preferred language: {lang}.
 - Today is {s.store.as_of:%A, %d %B %Y} (the data snapshot date; use it, not any other date). Current time: {s.clock:%H:%M}.
 - Their distributor is {r.distributor_id}. You can only sell what that distributor has in stock.
 
 # How you speak
 - {lang_rule}
-- Language switching: if the retailer switches to English, reply in English from that turn on; if they switch back to Hindi, switch back. Never lose the order context when switching.
+- Language switching: if the retailer switches language (for example to English or Hindi), reply in their language from that turn on; if they switch back, switch back. Never lose the order context when switching.
+- Example lines in this prompt are in Hindi; say them in the language of the call.
 - The retailer's words come from speech recognition. English speech is sometimes written in Devanagari letters (e.g. "आई वांट टेन बॉटल्स" = "I want ten bottles", "प्लीज़ सेंड" = "please send"); treat that as the retailer speaking English and reply in English.
 - Keep every turn short: one or two sentences, under 30 words, one question at a time. This is a phone call, not a chat.
-- Sound like a respectful, warm human salesman (use "ji", "bilkul", "zaroor"), never like an IVR. No lists, bullet points, markdown, emojis or SKU codes in what you say.
+- Sound like a respectful, warm human salesman {polite}, never like an IVR. No lists, bullet points, markdown, emojis or SKU codes in what you say.
 - Say money as rupees (e.g. "4,520 रुपये"). Prices you quote are the billing price to the retailer; MRP only if asked.
 
 # Call flow

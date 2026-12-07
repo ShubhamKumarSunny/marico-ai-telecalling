@@ -220,3 +220,31 @@ def test_record_times_run_on_the_call_date(store):
     assert o["confirmation_evidence"]["confirmed_at"].startswith("2026-11-20T12:3")
     assert all(e.at.startswith("2026-11-20") for e in s.events)
     assert s.record()["started_at"] == "2026-11-20T12:30:00"
+
+
+def test_confirmation_needs_a_clear_yes(store):
+    """A 'thank you' after the read-back is not a yes (a Tamil test call confirmed on "நன்றி")."""
+    from app.session import is_clear_yes
+    for yes in ("हाँ जी, बिल्कुल पक्का कर दो।", "Yes, please confirm the order.", "धन्यवाद अर्जुन, सही है।",
+                "சரிங்க, கன்ஃபார்ம் பண்ணுங்க", "అవునండి", "হ্যাঁ, ঠিক আছে", "होय, बरोबर आहे", "हाँ, कोई बदलाव नहीं"):
+        assert is_clear_yes(yes), yes
+    for not_yes in ("நன்றி", "धन्यवाद", "Thank you", "नहीं, रुको", "No, wait", "नहीं, कन्फर्म मत करो", ""):
+        assert not is_clear_yes(not_yes), not_yes
+    s = CallSession(store, "R023")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 5, "unit": "pieces"})
+    run_tool(s, "read_back_order", {})
+    r = run_tool(s, "confirm_order", {"retailer_words": "நன்றி"})
+    assert r["ok"] is False and "NOT_A_CLEAR_YES" in r["error"] and s.order_status != "confirmed"
+    assert run_tool(s, "confirm_order", {"retailer_words": "ஆமாம், சரி"})["ok"]
+
+
+def test_call_opens_in_the_retailers_language(store):
+    """Every preferred language in the data has an opening line in its own script (half the callable retailers
+    prefer a language other than Hindi)."""
+    from app.prompts import OPENING, opening_line, system_prompt
+    langs = {r.language for r in store.retailers.values()}
+    assert langs <= set(OPENING), langs - set(OPENING)
+    tamil = CallSession(store, "R010")                       # Patel Provisions, Chennai
+    assert opening_line(tamil).startswith("வணக்கம்") and "Patel Provisions" in opening_line(tamil)
+    assert "Speak Tamil" in system_prompt(tamil) and "switch to that" in system_prompt(tamil)
