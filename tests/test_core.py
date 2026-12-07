@@ -196,3 +196,12 @@ def test_callback_day_is_worked_out_from_the_call_date(store):
         "scheduled_for"] == "2026-11-21T17:00"
     past = run_tool(s, "schedule_callback", {"day": "2026-11-01", "reason": "x"})
     assert past["ok"] is False and "DATE_OUT_OF_RANGE" in past["error"]
+
+
+def test_next_week_weekday_is_never_this_week():
+    from datetime import date
+    from app.session import resolve_day
+    monday = date(2026, 11, 23)
+    assert resolve_day("agle hafte budhvar", monday) == date(2026, 12, 2)
+    assert resolve_day("Wednesday", monday) == date(2026, 11, 25)
+    assert resolve_day("next week", monday) == date(2026, 11, 30)

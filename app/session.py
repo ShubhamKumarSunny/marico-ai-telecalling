@@ -76,18 +76,22 @@ def resolve_day(day: str, today) -> "datetime.date":
     """The callback day, worked out in code from the call's own date (the model gets weekdays wrong)."""
     d = (day or "today").strip().lower()
     words = set(d.replace(",", " ").split())
+    next_monday = today + timedelta(days=7 - today.weekday())
+    next_week = any(k in d for k in ("next week", "agle hafte", "agle hafta", "अगले हफ्ते", "अगले हफ़्ते", "अगले सप्ताह"))
     for i, names in enumerate(_WEEKDAYS):
         if words & set(names) or any(n in d for n in names if len(n) > 3):
-            ahead = (i - today.weekday()) % 7 or 7          # the next one, never today
-            return today + timedelta(days=ahead)
+            when = today + timedelta(days=(i - today.weekday()) % 7 or 7)   # the next one, never today
+            if next_week and when < next_monday:                         # "next week Wednesday" said on a Monday
+                when += timedelta(days=7)
+            return when
     if "day after" in d or words & {"parso", "parson", "परसों"}:
         return today + timedelta(days=2)
     if words & {"tomorrow", "kal", "कल"}:
         return today + timedelta(days=1)
     if words & {"today", "aaj", "आज", "now", "abhi"}:
         return today
-    if "next week" in d or "agle hafte" in d or "अगले हफ्ते" in d or "अगले हफ़्ते" in d:
-        return today + timedelta(days=7 - today.weekday())     # next Monday
+    if next_week:
+        return next_monday
     try:
         when = datetime.strptime(d, "%Y-%m-%d").date()
     except ValueError:
