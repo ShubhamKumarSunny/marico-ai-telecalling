@@ -205,3 +205,18 @@ def test_next_week_weekday_is_never_this_week():
     assert resolve_day("agle hafte budhvar", monday) == date(2026, 12, 2)
     assert resolve_day("Wednesday", monday) == date(2026, 11, 25)
     assert resolve_day("next week", monday) == date(2026, 11, 30)
+
+
+def test_record_times_run_on_the_call_date(store):
+    """order_date is the data date (20 Nov); confirmed_at and event times must not jump to the real calendar."""
+    from datetime import datetime
+    s = CallSession(store, "R023", clock=datetime(2026, 11, 20, 12, 30))
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 5, "unit": "pieces"})
+    run_tool(s, "read_back_order", {})
+    assert run_tool(s, "confirm_order", {"retailer_words": "haan confirm"})["ok"]
+    o = s.order_record
+    assert o["order_date"] == "2026-11-20"
+    assert o["confirmation_evidence"]["confirmed_at"].startswith("2026-11-20T12:3")
+    assert all(e.at.startswith("2026-11-20") for e in s.events)
+    assert s.record()["started_at"] == "2026-11-20T12:30:00"

@@ -110,7 +110,11 @@ class CallSession:
         # The data's "today" is the snapshot date; time of day comes from the real clock unless given.
         now = clock or datetime.now()
         self.clock = datetime.combine(store.as_of, now.time().replace(microsecond=0))
-        self.started_at = datetime.now().isoformat(timespec="seconds")
+        # Record times run on the call's own clock (data date + call time + elapsed), so an order dated 20 Nov is
+        # also confirmed on 20 Nov. The real wall-clock start is kept separately as recorded_at.
+        self._t0 = datetime.now()
+        self.recorded_at = self._t0.isoformat(timespec="seconds")
+        self.started_at = self.clock.isoformat(timespec="seconds")
         self.identity_verified: bool | None = None
         self.brief: CallBrief = build_brief(store, retailer_id)
         self.lines: dict[str, OrderLine] = {}
@@ -128,7 +132,7 @@ class CallSession:
 
     # ---- helpers -------------------------------------------------------------------------
     def _now(self) -> str:
-        return datetime.now().isoformat(timespec="seconds")
+        return (self.clock + (datetime.now() - self._t0)).isoformat(timespec="seconds")
 
     def log(self, role: str, text: str):
         self.transcript.append({"role": role, "text": text, "at": self._now()})
@@ -368,7 +372,7 @@ class CallSession:
     def record(self) -> dict:
         return {
             "call_id": self.call_id, "mode": self.mode, "started_at": self.started_at,
-            "simulated_clock": self.clock.isoformat(timespec="minutes"),
+            "recorded_at": self.recorded_at, "simulated_clock": self.clock.isoformat(timespec="minutes"),
             "retailer_id": self.retailer.retailer_id, "retailer_name": self.retailer.name,
             "distributor_id": self.retailer.distributor_id, "language": self.retailer.language,
             "identity_verified": self.identity_verified, "outcome": self.outcome, "summary": self.summary,
