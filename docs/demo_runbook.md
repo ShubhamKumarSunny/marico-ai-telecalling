@@ -6,8 +6,9 @@
 2. Wear **headphones**. The agent can be interrupted, so speaker echo can make it stop mid-sentence.
 3. Check the free model pool: open http://localhost:8765/api/models. `benched_for_s` should be 0 for `gemini-3.5-flash-lite`.
 4. Do one warm-up live call (R023, answer "हाँ जी"), then hang up. This confirms the mic permission and Gemini Live.
-5. Optional, for clean KPIs: move `outputs/` aside so the header counters start at zero.
-6. In the retailer card, set **HH:MM** inside the retailer's calling window (shown on the card). This avoids the "outside window" banner.
+5. After the warm-up call, open the **Outputs** tab and press **Start a clean demo**. Saved calls move to `outputs/archive/` (nothing is deleted) and the header counters start at zero.
+6. Don't run the test suites on demo day: they use the same free Gemini quota that the text backup needs. Live voice has its own quota.
+7. In the retailer card, set **HH:MM** inside the retailer's calling window (shown on the card). This avoids the "outside window" banner.
 
 **If anything fails:**
 - **Live voice drops mid-call:** hang up and start **📞 Live voice** again once. It is a free preview service, and a fresh session usually connects.

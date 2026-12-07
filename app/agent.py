@@ -292,7 +292,9 @@ def generate(models: list[str], contents, config) -> tuple[types.GenerateContent
             last = e
             _BENCH[model] = time.time() + e.bench_s
             if e.bench_s > 60:
-                log.warning("benching %s for %.0fs after %s: %s", model, e.bench_s, e.code, str(e)[:300])
+                quota = re.findall(r"Quota exceeded for metric: [^\n]*", str(e))   # which limit: per minute or per day
+                log.warning("benching %s for %.0fs after %s: %s", model, e.bench_s, e.code,
+                            "; ".join(quota) or str(e)[:300])
         except Exception as e:
             if not _is_network_error(e):
                 raise

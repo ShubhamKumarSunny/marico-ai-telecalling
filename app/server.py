@@ -186,6 +186,24 @@ def outputs():
         "escalations": sum("escalation" in c["events"] for c in calls)}}
 
 
+@app.post("/api/reset")
+def reset_demo():
+    """Start a clean demo: move saved calls and orders to outputs/archive/<time>/ (nothing is deleted)."""
+    if any(not s.ended for s, _ in CALLS.values()):
+        raise HTTPException(409, "A call is still in progress. Hang up first.")
+    dest = OUTPUT_DIR / "archive" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    moved = 0
+    for sub in ("calls", "orders"):
+        files = list((OUTPUT_DIR / sub).glob("*.json"))
+        if files:
+            (dest / sub).mkdir(parents=True, exist_ok=True)
+            for f in files:
+                f.rename(dest / sub / f.name)
+            moved += len(files) if sub == "calls" else 0
+    CALLS.clear()
+    return {"archived_calls": moved, "archive": str(dest.relative_to(OUTPUT_DIR.parent)) if moved else None}
+
+
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 
 

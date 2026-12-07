@@ -36,7 +36,19 @@ async function loadOutputs() {
     <td>${outcomePill(c.outcome)}<div class="why">${c.events.map(esc).join(", ")}</div></td>
     <td class="n">${c.order_value_inr ? inr(c.order_value_inr) : "–"}</td></tr>`).join("") + "</table>"
     : `<div class="empty-hint">No calls yet.</div>`) +
-    `<p class="why">Each call is saved as JSON in <code>outputs/calls/</code>; confirmed orders in <code>outputs/orders/</code> for the distributor's order system.</p>`;
+    `<p class="why">Each call is saved as JSON in <code>outputs/calls/</code>; confirmed orders in <code>outputs/orders/</code> for the distributor's order system.</p>` +
+    (o.calls.length ? `<button class="btn small" id="reset-demo" title="Moves saved calls to outputs/archive/ - nothing is deleted">Start a clean demo</button>` : "");
+  const rb = $("#reset-demo");
+  if (rb) rb.onclick = resetDemo;
+}
+async function resetDemo() {
+  if (S.call && !S.call.ended) return flash("Hang up the current call first.", "bad");
+  if (!confirm("Archive all saved calls and orders so the counters start at zero?\nThey are moved to outputs/archive/, not deleted.")) return;
+  try {
+    const d = await api("/api/reset", { method: "POST" });
+    flash(`Archived ${d.archived_calls} calls to ${d.archive}. Counters start at zero.`, "ok");
+    await loadOutputs();
+  } catch (e) { flash(e.message, "bad"); }
 }
 function outcomePill(o) {
   const cls = { order_placed: "ok", callback_scheduled: "info", escalated: "warn", do_not_call: "bad", wrong_person: "bad" }[o] || "";

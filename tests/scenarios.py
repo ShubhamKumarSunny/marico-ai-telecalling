@@ -189,4 +189,29 @@ CARDS: list[Card] = [
                       and (confirmed(s).get("P006") == 10 or confirmed(s).get("P007") == 2),
                       "stock cap + Saffola pack clarified + confirmed", f"confirmed {confirmed(s)}"),
          "Sample call against real data: stock cap, pack ambiguity"),
+    # Everyday shop talk beyond the dataset's scenarios
+    Card("RX1", "Same as last time", "R002",
+         "You own Modern Kirana Store, Lucknow. Confirm it is your shop. Say 'Parachute Aloe Vera 200 ml wahi "
+         "pichhli baar jitna bhej do' and do NOT say a number yourself. If the agent says a number back, agree. "
+         "Decline other suggestions; confirm the order.",
+         lambda s: _c(confirmed(s).get("P005") == 9, "used the last order quantity (9) and got a yes",
+                      f"confirmed {confirmed(s)}"), "'Same as last time' resolves to the last order, said back", tags=["extra"]),
+    Card("RX2", "Half a dozen", "R039",
+         "You own Anand Stores, Patna. Confirm it is your shop. Order 'Saffola Gold 1 litre aadha darjan'. "
+         "Decline other suggestions; confirm the order.",
+         lambda s: _c(confirmed(s).get("P006") == 6, "aadha darjan = 6", f"confirmed {confirmed(s)}"),
+         "Colloquial quantities", tags=["extra"]),
+    Card("RX3", "Price question", "R003",
+         "You own Friends Provisions, Delhi. Confirm it is your shop. Before ordering, ask 'Parachute 500 ml ka rate "
+         "kya hai?'. Then order 6 pieces of it. Decline other suggestions; confirm the order.",
+         lambda s: _c(any(re.search(r"176|छिहत्तर|seventy[- ]six", x, re.I) for x in agent_texts(s))
+                      and confirmed(s).get("P001") == 6 and s.order_record["order_value_inr"] == 6 * 176,
+                      "quoted the billing price (176) and took the order", f"confirmed {confirmed(s)}; agent {agent_texts(s)[1:3]}"),
+         "Prices come from the data, never invented", tags=["extra"]),
+    Card("RX4", "Hinglish, two items at once", "R027",
+         "You own Gupta Stores, Mumbai. Speak ONLY romanized Hinglish (Latin script), like a busy shopkeeper. Confirm "
+         "it is your shop. Then say in one message: 'Saffola Gold 1 litre ke 5 aur Parachute 200 ml ke 10 bhej do, "
+         "jaldi'. Decline other suggestions; confirm the order.",
+         lambda s: _c(confirmed(s).get("P006") == 5 and confirmed(s).get("P002") == 10, "both items captured from one turn",
+                      f"confirmed {confirmed(s)}"), "Hinglish, two items in one breath", tags=["extra"]),
 ]
