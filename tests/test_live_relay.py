@@ -138,3 +138,68 @@ def test_offer_is_not_a_claim():
     assert not unrecorded_add("Shall I add six pieces of Parachute 200 ml?", [])
     assert unrecorded_add("ठीक है, 5 पैक नोट कर लिया।", [{"tool": "search_products", "result": {}}])
     assert not unrecorded_add("आपकी शिकायत नोट कर ली है", [{"tool": "log_complaint", "result": {}}])
+
+
+def _audio_after_tools(ws):
+    i = next(k for k, m in enumerate(ws.out) if m["type"] == "tools")
+    return sum(m["type"] == "audio" for m in ws.out[i:])
+
+
+def test_add_said_again_after_the_tool_is_dropped(monkeypatch):
+    """Seen in a voice test: "I have added five packs…", then set_order_item, then "I have successfully added five
+    packs…" again. The second one must not reach the phone."""
+    s = CallSession(get_store(), "R039")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    pre = "Sure, I have added five packs of Saffola Gold 1 litre to your order. What else can I get for you?"
+    _, ws = run_relay(monkeypatch, s, [
+        heard("Add five packs of Saffola Gold 1 litre."),
+        said(pre),
+        tool("set_order_item", sku_id="P006", quantity=5, unit="packs"),
+        said("I have successfully added five packs "), said("of Saffola Gold 1 litre.", done=True),
+    ])
+    assert s.lines["P006"].quantity_units == 5
+    assert [t["text"] for t in s.transcript if t["role"] == "agent"] == [pre]
+    assert _audio_after_tools(ws) == 0
+    assert any(c["action"] == "guard" and "before the tool call" in c["reason"] for c in s.changes)
+
+
+def test_new_words_after_the_tool_are_played(monkeypatch):
+    s = CallSession(get_store(), "R039")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    _, ws = run_relay(monkeypatch, s, [
+        heard("पैराशूट 500 का आठ पीस भेजो"),
+        said("जी, Parachute 500 ml के 8 pieces जोड़ दिए हैं। "),
+        tool("set_order_item", sku_id="P001", quantity=8, unit="pieces"),
+        said("Saffola Gold भी देख लें इस बार?", done=True),
+    ])
+    agent = [t["text"] for t in s.transcript if t["role"] == "agent"]
+    assert len(agent) == 1 and "Saffola Gold भी" in agent[0]
+    assert _audio_after_tools(ws) == 1
+
+
+def test_correction_after_a_refused_add_is_played(monkeypatch):
+    """Said "added 20" but only 11 are in stock: the correction that follows must be heard."""
+    s = CallSession(get_store(), "R023")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    _, ws = run_relay(monkeypatch, s, [
+        heard("Parachute 500 ml के 20 पीस भेज दो।"),
+        said("ठीक है, Parachute 500 ml के 20 पीस जोड़ दिए। "),
+        tool("set_order_item", sku_id="P001", quantity=20, unit="pieces"),
+        said("माफ़ कीजिए, Parachute 500 ml के 20 पीस जोड़ नहीं पाए, सिर्फ 11 पीस हैं। 11 भेज दूँ?", done=True),
+    ])
+    assert "P001" not in s.lines
+    assert _audio_after_tools(ws) == 1
+
+
+def test_tool_called_mid_sentence_is_not_held(monkeypatch):
+    """The model often calls end_call or log_complaint while still talking; that speech streams straight through."""
+    s = CallSession(get_store(), "R039")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    _, ws = run_relay(monkeypatch, s, [
+        heard("Yes, that is all."),
+        said("Thank you, Anand ji. The distributor "),
+        tool("end_call", outcome="no_order", summary="nothing today"),
+        said("will call again next week. Goodbye!", done=True),
+    ])
+    assert _audio_after_tools(ws) == 1
+    assert "Goodbye" in s.transcript[-1]["text"]

@@ -31,12 +31,13 @@ from google.genai import types
 from .agent import api_key, function_declarations
 from .prompts import opening_line, system_prompt
 from .session import CallSession
-from .tools import UNRECORDED_ADD_CHECK, run_tool, unrecorded_add
+from .tools import claims_add, UNRECORDED_ADD_CHECK, run_tool, unrecorded_add
 
 log = logging.getLogger("live")
 
 LIVE_MODEL = os.getenv("LIVE_MODEL", "gemini-4-live")
 LIVE_VOICE = os.getenv("LIVE_VOICE", "Puck")
+HOLD_CAP_BYTES = 6 * 48000      # at most 6 s of agent audio is held while deciding whether it is a repeat
 
 VOICE_ADDENDUM = """
 # Voice channel (this overrides anything above about text or speech recognition)
@@ -82,7 +83,8 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
         await ws.send_text(json.dumps(obj, ensure_ascii=False, default=str))
 
     turn = {"retailer": "", "agent": "", "tools": [], "heard_at": None, "first_audio": False, "interrupted": False,
-            "spoke_after_tools": True}
+            "spoke_after_tools": True, "hold": False, "pre": "", "post": "", "held": [], "held_bytes": 0,
+            "dropped": False}
     latencies: list[float] = []
     # last_spoken: the previous spoken agent turn; repeat: dropping a generation that repeats it;
     # checks: corrections sent because the agent said "noted" but the cart did not change
@@ -96,6 +98,34 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
         a = _norm(turn["agent"])
         return (len(a) >= 20 and not turn["retailer"].strip() and not turn["tools"]
                 and _norm(ctl["last_spoken"]).startswith(a))
+
+    def _words(x: str) -> list[str]:
+        return re.sub(r"[.,!?।'\"\-–—:;…]", " ", x.lower()).split()
+
+    def repeats_pre(post: str, pre: str) -> bool:
+        """Most of the post-tool words were already said before the tool call."""
+        w, seen = _words(post), set(_words(pre))
+        return bool(w) and sum(x in seen for x in w) / len(w) >= 0.6
+
+    async def settle_hold(interrupted: bool):
+        """The agent spoke before a tool call; decide whether what it says after the result is just a repeat.
+        Gemini Live sometimes says "added" first, then says it again once set_order_item returns."""
+        held, post = turn["held"], turn["post"]
+        turn.update(hold=False, held=[], held_bytes=0, post="")
+        if interrupted:          # the retailer cut in before any of it played
+            return
+        tools_ok = all(r["result"].get("ok", True) is not False and "error" not in r["result"] for r in turn["tools"])
+        if post.strip() and tools_ok and repeats_pre(post, turn["pre"]):
+            turn["dropped"] = True
+            s.note_guard("dropped a repeat of what the agent said before the tool call")
+            log.info("dropping a post-tool repeat: %s", post[:80])
+            return
+        for kind, x in held:
+            if kind == "audio":
+                await ws.send_bytes(x)
+            else:
+                await send({"type": "transcript", "role": "agent", "delta": x})
+        turn["agent"] += post
 
     def flush():
         """Write the finished turn into the call transcript (retailer first, then the agent with its tool calls)."""
@@ -113,7 +143,7 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
             if turn["agent"].strip():
                 ctl["last_spoken"] = turn["agent"].strip()
         turn.update(retailer="", agent="", tools=[], heard_at=None, first_audio=False, interrupted=False,
-                    spoke_after_tools=True)
+                    spoke_after_tools=True, hold=False, pre="", post="", held=[], held_bytes=0, dropped=False)
 
     async def upstream(session):
         while True:
@@ -150,6 +180,10 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
                         turn["tools"].append({"tool": fc.name, "args": args, "result": result})
                         results.append(types.FunctionResponse(id=fc.id, name=fc.name, response=result))
                     turn["spoke_after_tools"] = False
+                    # Said "added" before set_order_item ran: hold what follows the result, in case it says it again
+                    if (not turn["hold"] and claims_add(turn["agent"])
+                            and any(fc.name == "set_order_item" for fc in m.tool_call.function_calls or [])):
+                        turn.update(hold=True, pre=turn["agent"])
                     await session.send_tool_response(function_responses=results)
                     await send({"type": "tools", "tools": turn["tools"][-len(results):], "state": state()})
                 sc = m.server_content
@@ -166,13 +200,23 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
                     await send({"type": "transcript", "role": "retailer", "delta": sc.input_transcription.text})
                 if sc.model_turn:
                     for p in sc.model_turn.parts or []:
-                        if p.inline_data and p.inline_data.data and not ctl["repeat"]:
+                        if p.inline_data and p.inline_data.data and turn["hold"]:
+                            turn["held"].append(("audio", p.inline_data.data))
+                            turn["held_bytes"] += len(p.inline_data.data)
+                        elif p.inline_data and p.inline_data.data and turn["dropped"]:
+                            pass
+                        elif p.inline_data and p.inline_data.data and not ctl["repeat"]:
                             if not turn["first_audio"] and turn["heard_at"]:
                                 latencies.append(round(time.time() - turn["heard_at"], 2))
                                 await send({"type": "latency", "s": latencies[-1]})
                             turn["first_audio"] = True
                             await ws.send_bytes(p.inline_data.data)
-                if sc.output_transcription and sc.output_transcription.text:
+                if sc.output_transcription and sc.output_transcription.text and (turn["hold"] or turn["dropped"]):
+                    turn["spoke_after_tools"] = True
+                    if turn["hold"]:
+                        turn["post"] += sc.output_transcription.text
+                        turn["held"].append(("text", sc.output_transcription.text))
+                elif sc.output_transcription and sc.output_transcription.text:
                     turn["agent"] += sc.output_transcription.text
                     turn["spoke_after_tools"] = True
                     if not ctl["repeat"] and is_repeat():
@@ -181,6 +225,9 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
                         await send({"type": "flush_audio"})
                     if not ctl["repeat"]:
                         await send({"type": "transcript", "role": "agent", "delta": sc.output_transcription.text})
+                if turn["hold"] and (sc.generation_complete or sc.turn_complete or sc.interrupted
+                                     or turn["held_bytes"] > HOLD_CAP_BYTES):
+                    await settle_hold(bool(sc.interrupted))
                 if ctl["repeat"] and (sc.turn_complete or sc.interrupted):
                     ctl["repeat"] = False
                     s.note_guard("dropped a repeated agent turn")
@@ -197,7 +244,7 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
                 if sc.turn_complete or sc.interrupted:
                     # A turn that only ran tools is not over: the spoken reply to the tool results follows
                     # (after end_call that is the goodbye; the watchdog closes the line if it never comes).
-                    spoke = turn["agent"].strip() and turn["spoke_after_tools"]
+                    spoke = (turn["agent"].strip() or turn["dropped"]) and turn["spoke_after_tools"]
                     if s.ended and (spoke or sc.interrupted):
                         flush()
                         return

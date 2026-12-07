@@ -136,6 +136,11 @@ UNRECORDED_ADD_CHECK = (
     "that it is added; if the item or quantity is unclear, ask. Do not mention this check.]")
 
 
+def claims_add(text: str) -> bool:
+    """The agent says an item is added or noted (a completed action, not an offer)."""
+    return bool(_ADD_CLAIM.search(text or ""))
+
+
 def unrecorded_add(text: str, tools: list[dict]) -> bool:
     """True when the agent says it took an item but no order line changed in that turn."""
     if not _ADD_CLAIM.search(text or ""):
