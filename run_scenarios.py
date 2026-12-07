@@ -33,7 +33,7 @@ SIM_MODELS = [m.strip() for m in os.getenv("SIM_MODELS", "gemini-3.5-flash-lite,
 
 SIM_RULES = """You are role-playing a small Indian kirana shop owner who has just picked up a phone call from a Marico sales agent.
 Stay in character. Reply with ONLY the words you say on the phone - one short sentence (max ~20 words), no stage directions, no quotes.
-Speak Hinglish written in Devanagari (English product names and numbers in English), unless your brief tells you to use English.
+Speak Hinglish written in Devanagari (English product names and numbers in English), unless your brief says otherwise.
 Follow your brief in order, but react naturally to what the agent actually asked. If the agent asks something your brief doesn't
 cover, answer briefly and consistently with your goals. Never invent new products to order beyond your brief.
 If the agent has said goodbye or the call is clearly over, reply with exactly: [END]
@@ -107,10 +107,16 @@ class PipeWS:
         await self.outbox.put({"type": "_closed"})
 
 
+SCRIPT_VOICES = [(r"[\u0900-\u097F]", "hi-IN-SwaraNeural"), (r"[\u0B80-\u0BFF]", "ta-IN-PallaviNeural"),
+                 (r"[\u0C00-\u0C7F]", "te-IN-ShrutiNeural"), (r"[\u0C80-\u0CFF]", "kn-IN-SapnaNeural"),
+                 (r"[\u0D00-\u0D7F]", "ml-IN-SobhanaNeural"), (r"[\u0A80-\u0AFF]", "gu-IN-DhwaniNeural"),
+                 (r"[\u0980-\u09FF]", "bn-IN-TanishaaNeural")]
+
+
 async def _speech_pcm16(text: str) -> bytes:
-    """Retailer line -> neural TTS (Hindi or Indian English voice) -> 16 kHz mono PCM16, as the browser would send."""
+    """Retailer line -> neural TTS (a voice for the line's script) -> 16 kHz mono PCM16, as the browser would send."""
     import edge_tts
-    voice = "hi-IN-SwaraNeural" if re.search(r"[\u0900-\u097F]", text) else "en-IN-NeerjaNeural"
+    voice = next((v for rng, v in SCRIPT_VOICES if re.search(rng, text)), "en-IN-NeerjaNeural")
     mp3 = b"".join([c["data"] async for c in edge_tts.Communicate(text, voice).stream() if c["type"] == "audio"])
     ff = await asyncio.create_subprocess_exec("ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000",
                                               "-f", "s16le", "pipe:1", stdin=asyncio.subprocess.PIPE,

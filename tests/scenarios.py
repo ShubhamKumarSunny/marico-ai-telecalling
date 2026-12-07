@@ -13,6 +13,7 @@ from typing import Callable
 from app.session import CallSession
 
 DEV = re.compile(r"[ऀ-ॿ]")
+TAMIL = re.compile(r"[\u0B80-\u0BFF]")
 PRODUCT_WORDS = ["parachute", "saffola", "livon", "set wet", "nihar", "पैराशूट", "सफोला", "लिवॉन", "निहार"]
 
 
@@ -216,4 +217,12 @@ CARDS: list[Card] = [
          "jaldi'. Decline other suggestions; confirm the order.",
          lambda s: _c(confirmed(s).get("P006") == 5 and confirmed(s).get("P002") == 10, "both items captured from one turn",
                       f"confirmed {confirmed(s)}"), "Hinglish, two items in one breath", tags=["extra"]),
+    Card("RX5", "Tamil retailer", "R010",
+         "You own Patel Provisions, Chennai. Speak ONLY Tamil written in Tamil script (product names and numbers in "
+         "English), like a local shopkeeper. Confirm it is your shop. Order 3 of Saffola Gold 5 litre. Decline other "
+         "suggestions politely. When the agent reads the order back, say yes and ask them to confirm it.",
+         lambda s: _c(confirmed(s).get("P007") == 3 and sum(bool(TAMIL.search(t)) for t in agent_texts(s)) >= 3,
+                      "order taken in Tamil",
+                      f"confirmed {confirmed(s)}; Tamil agent turns {sum(bool(TAMIL.search(t)) for t in agent_texts(s))}"),
+         "Calls in the retailer's preferred regional language", tags=["extra", "language"]),
 ]
