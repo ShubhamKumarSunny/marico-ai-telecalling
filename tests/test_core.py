@@ -228,7 +228,10 @@ def test_confirmation_needs_a_clear_yes(store):
     for yes in ("हाँ जी, बिल्कुल पक्का कर दो।", "Yes, please confirm the order.", "धन्यवाद अर्जुन, सही है।",
                 "சரிங்க, கன்ஃபார்ம் பண்ணுங்க", "అవునండి", "হ্যাঁ, ঠিক আছে", "होय, बरोबर आहे", "हाँ, कोई बदलाव नहीं"):
         assert is_clear_yes(yes), yes
-    for not_yes in ("நன்றி", "धन्यवाद", "Thank you", "नहीं, रुको", "No, wait", "नहीं, कन्फर्म मत करो", ""):
+    for yes in ("भेज दो", "Go ahead", "அனுப்புங்க"):
+        assert is_clear_yes(yes), yes
+    for not_yes in ("நன்றி", "धन्यवाद", "Thank you", "नहीं, रुको", "No, wait", "नहीं, कन्फर्म मत करो", "",
+                    "मत भेजो", "Don't send it", "Parachute 10 कर दो"):
         assert not is_clear_yes(not_yes), not_yes
     s = CallSession(store, "R023")
     run_tool(s, "verify_identity", {"is_correct_person": True})
