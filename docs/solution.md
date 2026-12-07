@@ -24,7 +24,7 @@ Three design choices matter most:
 
 Evidence:
 
-- 30 automated rule tests, all passing.
+- 31 automated rule tests, all passing.
 - 25 scenario calls (all 19 dataset scenarios plus six extras), each graded by a deterministic check of the final call state: [[TEXT_RESULT]].
 - The surprise scenarios (seven cards covering all six surprise types), also run through the real audio path with synthesised retailer voices: [[LIVE_RESULT]].
 
@@ -99,7 +99,7 @@ The model sees only tools; it never computes stock, prices or totals itself. The
 
 ### 3.4 Testing
 
-- **Rule tests (30, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, DNC, the as-of date, callback dates, salutations, the failover pool and the demo reset. Four of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, and an offer ("shall I add?") is not mistaken for a claim.
+- **Rule tests (31, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, DNC, the as-of date, callback dates, salutations, the failover pool and the demo reset. Four of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, and an offer ("shall I add?") is not mistaken for a claim.
 - **Scenario harness.** A language model plays the retailer from a short brief for each card. The cards are all 19 Call_Scenarios, a "refuses but agrees to a callback" card from the surprise list, the brief's sample call, and four everyday-talk cards ("same as last time", "aadha darjan", a price question, romanized Hinglish). Each call is graded by a deterministic check of the final state, for example "confirmed P001 = 8 and P006 = 5 and the last two agent turns contain no Devanagari" for the language switch.
 - **Voice-path regression.** The same cards are run through the real Gemini Live relay. The simulated retailer's lines are synthesised as speech (Hindi and Indian-English neural voices) and streamed as microphone audio. This tests speech recognition, turn-taking and the voice model, not only the reasoning.
 
@@ -272,10 +272,10 @@ DMS/SFA sales, stock ──► Planner ──►   Campaign service ─► Diall
              "quantity_units": 11, "selling_unit": "piece", "unit_price_inr": 176, "line_value_inr": 1936}],
   "total_units": 11, "order_value_inr": 1936, "pricing_basis": "Distributor_Billing_Price_INR",
   "confirmation_status": "CONFIRMED",
-  "confirmation_evidence": {"retailer_words": "हाँ, सही है, कन्फर्म कर दो।", "read_back_version": 1,
-                            "confirmed_at": "2026-12-07T20:39:15"},
-  "validation": {"stock_checked_at_confirmation": true, "...": "..."},
-  "change_log": ["..."]
+  "confirmation_evidence": {"retailer_words": "हाँ, सही है, कन्फर्म कर दो।", "read_back_version": 1},
+  "validation": {"stock_checked_at_distributor": "D003", "stock_snapshot_date": "2026-11-20",
+                 "all_lines_within_stock": true},
+  "change_log": [{"action": "add", "sku_id": "P001", "from": null, "to": 11}]
 }
 ```
 
