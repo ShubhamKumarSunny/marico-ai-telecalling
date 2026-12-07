@@ -7,7 +7,7 @@
 We built a working voice agent that calls a General Trade retailer and does what a good Marico telecaller does:
 
 - confirms who it is talking to;
-- speaks Hindi, English or Hinglish, and switches when the retailer does;
+- speaks the retailer's own language (all ten in the data), Hinglish for Hindi retailers, and switches when the retailer does;
 - leads with what this shop actually buys and is likely running out of;
 - checks the mapped distributor's stock before agreeing to anything;
 - makes one well-chosen cross-sell;
@@ -24,7 +24,7 @@ Three design choices matter most:
 
 Evidence:
 
-- 31 automated rule tests, all passing.
+- 37 automated rule tests, all passing.
 - 25 scenario calls (all 19 dataset scenarios plus six extras), each graded by a deterministic check of the final call state: [[TEXT_RESULT]].
 - The surprise scenarios (seven cards covering all six surprise types), also run through the real audio path with synthesised retailer voices: [[LIVE_RESULT]].
 
@@ -38,7 +38,7 @@ At 5 lakh outlets a day the system needs about 4,500 concurrent call channels at
 |---|---|---|
 | Voice interaction | Live speech-to-speech (Gemini Live, interruptible); a typed text call if Live is unavailable | **📞 Live voice** button |
 | Retailer identification | Calls by Retailer_ID / contact ID, never by name (20 shop names repeat across 42 rows); asks "am I speaking with…" and reveals nothing until confirmed | CS15 (wrong number) |
-| Language adaptation | Opens in the preferred language; follows a mid-call switch from Hindi to English and back without losing the cart | CS05 |
+| Language adaptation | Opens in the preferred language (all ten in the data) and continues in it; follows a mid-call switch (Hindi to English, or a Tamil retailer answering in Hindi) without losing the cart | CS05; a Tamil voice test call |
 | Personalisation | Anchors on the retailer's last order ("पिछली बार आपने 500 ml के 12 लिए थे…"); salutation only when the shop name is a surname ("Patel ji", never "Ganesh ji") | every call |
 | Product discovery | 20-SKU catalogue with brand, pack, price and MRP; colloquial names ("chhoti bottle", "aadha litre") resolved; ambiguous names trigger a question | CS12 |
 | Recommendations | Planner: estimated on-hand stock → due SKUs → suggested quantity (Section 4) | Call brief tab |
@@ -92,14 +92,14 @@ The model sees only tools; it never computes stock, prices or totals itself. The
 - **Stock.** `set_order_item` refuses quantities above the mapped distributor's available units and says how many there are. Out-of-stock SKUs cannot be added.
 - **Units.** Box, carton, case, peti and dabba are refused with "ask how many pieces"; the dataset has no pack-per-case data, and guessing would create wrong orders. Litres and kilograms convert only to whole packs.
 - **Ambiguity.** "Parachute chhoti bottle" resolves to 200 ml. "Saffola Gold 10 litre" matches both 1 L and 5 L packs, so the agent asks.
-- **Confirmation.** The cart is versioned. `confirm_order` succeeds only if the latest version was read back, and it re-checks stock. `end_call` refuses "order placed" while an order is unconfirmed.
+- **Confirmation.** The cart is versioned. `confirm_order` succeeds only if the latest version was read back and the retailer's words are a clear yes, and it re-checks stock. A "thank you" or a "no" after the read-back is refused, so the agent asks again; a Tamil test call had confirmed on "நன்றி" (thank you). `end_call` refuses "order placed" while an order is unconfirmed.
 - **Do-not-call.** DNC retailers (R001, R025, R082) are removed before dialling. A DNC request during a call sets the flag immediately.
-- **Claims are checked.** If the agent says an item is added or noted but no order line changed in that turn, code sends it a correction to add the item and logs the event. Found by the voice-path run, where the model once said "noted five packs" after only searching.
+- **Claims are checked.** If the agent says an item is added or noted but no order line changed in that turn, code sends it a correction to add the item and logs the event. Found by the voice-path run, where the model once said "noted five packs" after only searching. The reverse also happens: the voice model says "added", calls the tool, then says it again; the relay drops that second telling when the tool succeeded.
 - **No invented commercial terms.** Discounts and schemes are logged for the sales team and never granted. Prices quoted are the distributor billing price.
 
 ### 3.4 Testing
 
-- **Rule tests (31, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, DNC, the as-of date, callback dates, salutations, the failover pool and the demo reset. Four of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, and an offer ("shall I add?") is not mistaken for a claim.
+- **Rule tests (37, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, the clear-yes check, DNC, the as-of date, callback dates, opening lines in every language, salutations, the failover pool and the demo reset. Seven of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, an add said twice around the tool is dropped while new words and corrections still play, and a tool called mid-sentence is never held back.
 - **Scenario harness.** A language model plays the retailer from a short brief for each card. The cards are all 19 Call_Scenarios, a "refuses but agrees to a callback" card from the surprise list, the brief's sample call, and four everyday-talk cards ("same as last time", "aadha darjan", a price question, romanized Hinglish). Each call is graded by a deterministic check of the final state, for example "confirmed P001 = 8 and P006 = 5 and the last two agent turns contain no Devanagari" for the language switch.
 - **Voice-path regression.** The same cards are run through the real Gemini Live relay. The simulated retailer's lines are synthesised as speech (Hindi and Indian-English neural voices) and streamed as microphone audio. This tests speech recognition, turn-taking and the voice model, not only the reasoning.
 
@@ -255,7 +255,7 @@ DMS/SFA sales, stock ──► Planner ──►   Campaign service ─► Diall
 
 1. **Telephony.** Connect a SIP trunk to the existing media relay. It already speaks the same audio format a telephony stream uses: PCM, which needs resampling from 8 kHz for PSTN. Add voicemail and no-answer detection, and warm transfer to a human for escalations.
 2. **Live data.** Read stock from the distributor's DMS at call time, push orders with idempotent ids, and receive delivery confirmations back.
-3. **Regional languages.** 69 of the 97 callable retailers prefer Tamil, Marathi, Telugu, Gujarati, Bengali, Kannada, Malayalam, Odia or Assamese. The native-audio model already speaks them: Tamil, Marathi and Bengali openings were tested and came out natural and colloquial. Today the agent greets these retailers in their language and then offers Hindi or English. Full support needs a reviewed script, salutation rules and a pass of the scenario suite in each language.
+3. **Regional languages.** 69 of the 97 callable retailers prefer Tamil, Marathi, Telugu, Gujarati, Bengali, Kannada, Malayalam, Odia or Assamese. The prototype already opens in each of them and continues in it: the voice model spoke every opening line back word for word, and a full Tamil call (identity, history, order, cross-sell, read-back, confirmation) ran end to end. Production needs native-speaker review of each language, local salutation rules, and the scenario suite passed in each language.
 4. **Learning loop.** Feed call outcomes back to the planner: accepted versus suggested quantities, cross-sell acceptance by signal, best time to call. Then A/B test recommendation policies.
 5. **Quality and safety.** Automatically score every call (order accuracy, rule violations, sentiment), with human review of a sample. Add red-team scenarios to the suite and gate every prompt or model change on it.
 6. **Commercial features.** Connect live schemes and offers from a scheme engine (the agent currently refuses to improvise discounts), credit-limit checks and payment links, and send a WhatsApp order confirmation after the call.

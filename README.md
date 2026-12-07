@@ -2,8 +2,9 @@
 
 A voice agent that phones a kirana retailer, confirms who it is speaking to, recommends a replenishment order from
 the retailer's purchase history, checks the mapped distributor's stock, makes one cross-sell, reads the order back,
-takes an explicit "yes" and writes a structured order record for the distributor's order system. It speaks Hindi,
-English and Hinglish, and switches language mid-call when the retailer does.
+takes an explicit "yes" and writes a structured order record for the distributor's order system. It opens in the
+retailer's own language (all ten in the data: Hindi, Tamil, Marathi, Telugu, Gujarati, Kannada, Malayalam, Bengali,
+Odia, Assamese), speaks Hinglish to Hindi retailers, and switches language mid-call when the retailer does.
 
 Everything runs on **free API tiers** (Google AI Studio key; no card).
 
@@ -56,13 +57,14 @@ The language model talks and decides what to do next. Every fact and every commi
 - Quantities are capped at the mapped distributor's stock.
 - Boxes, cartons and peti are never converted to pieces by assumption.
 - Ambiguous SKUs return a question, not a guess.
-- An order can be confirmed only against the latest read-back version, and is re-validated against stock at confirmation.
+- An order can be confirmed only against the latest read-back version, only on a clear "yes" (a "thank you" is not
+  one), and is re-validated against stock at confirmation.
 - `end_call` refuses "order placed" for an unconfirmed order.
 
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q                  # 31 deterministic tests of the rules above
+.venv/bin/python -m pytest -q                  # 37 deterministic tests of the rules above
 .venv/bin/python run_scenarios.py              # all scenario cards end-to-end with a simulated retailer
 .venv/bin/python run_scenarios.py --surprise   # the live-demo surprises (out-of-stock, quantity change, language switch, complaint, boxes, correction, refusal)
 ```
