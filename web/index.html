@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Sales Agent · General Trade Telecalling</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo-dot"></span>
+    <div>
+      <div class="title">AI Sales Agent <span class="muted">· General Trade telecalling</span></div>
+      <div class="subtitle" id="meta-line">Loading…</div>
+    </div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+</header>
+
+<main class="layout">
+  <!-- LEFT: today's dialling plan -->
+  <section class="col queue-col">
+    <div class="col-head">
+      <h2>Today's call plan</h2>
+      <div class="muted small" id="queue-count"></div>
+    </div>
+    <div class="queue-tools">
+      <input id="queue-search" type="search" placeholder="Search name, ID, city…">
+      <select id="queue-lang"><option value="">All languages</option></select>
+    </div>
+    <ol class="queue" id="queue"></ol>
+  </section>
+
+  <!-- MIDDLE: the call -->
+  <section class="col call-col">
+    <div class="retailer-card" id="retailer-card">
+      <div class="empty-hint">Select a retailer from the call plan.</div>
+    </div>
+    <div class="banner hidden" id="banner"></div>
+    <div class="transcript" id="transcript"></div>
+    <div class="callbar">
+      <div class="status-line">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">Idle</span>
+        <span class="muted small" id="latency"></span>
+        <span class="spacer"></span>
+        <label class="small toggle"><input type="checkbox" id="handsfree" checked> Hands-free</label>
+        <select id="stt-lang" class="small" title="Speech recognition language">
+          <option value="auto">Mic: auto (follows conversation)</option>
+          <option value="hi-IN">Mic: हिंदी / Hinglish</option>
+          <option value="en-IN">Mic: English (India)</option>
+        </select>
+      </div>
+      <div class="input-row">
+        <button class="mic" id="mic" title="Speak (click to talk / interrupt)" disabled>
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+        </button>
+        <input id="say" type="text" placeholder="Type what the retailer says…" disabled autocomplete="off">
+        <button class="btn" id="send" disabled>Send</button>
+        <button class="btn danger" id="hangup" disabled>Hang up</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: what the agent knows and produced -->
+  <section class="col side-col">
+    <nav class="tabs" id="tabs">
+      <button data-tab="brief" class="active">Call brief</button>
+      <button data-tab="order">Order <span class="badge hidden" id="order-badge"></span></button>
+      <button data-tab="events">Events <span class="badge hidden" id="events-badge"></span></button>
+      <button data-tab="outputs">Outputs</button>
+      <button data-tab="health">Data health</button>
+    </nav>
+    <div class="tab-body" id="tab-brief"><div class="empty-hint">The planner's brief appears here.</div></div>
+    <div class="tab-body hidden" id="tab-order"><div class="empty-hint">No order yet.</div></div>
+    <div class="tab-body hidden" id="tab-events"><div class="empty-hint">Callbacks, complaints, escalations and notes appear here.</div></div>
+    <div class="tab-body hidden" id="tab-outputs"></div>
+    <div class="tab-body hidden" id="tab-health"></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

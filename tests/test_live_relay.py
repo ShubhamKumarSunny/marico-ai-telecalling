@@ -1,0 +1,140 @@
+"""Voice relay guard rails, driven by a scripted stand-in for the Gemini Live session (no network, no model)."""
+import asyncio
+import json
+from types import SimpleNamespace as NS
+
+import pytest
+
+from app import live
+from app import session as session_mod
+from app.data import get_store
+from app.session import CallSession
+from app.tools import UNRECORDED_ADD_CHECK, run_tool, unrecorded_add
+
+
+@pytest.fixture(autouse=True)
+def _tmp_outputs(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_mod, "OUTPUT_DIR", tmp_path)
+
+
+def said(text, done=False):
+    return NS(tool_call=None, server_content=NS(
+        input_transcription=None, output_transcription=NS(text=text),
+        model_turn=NS(parts=[NS(inline_data=NS(data=b"\0\0" * 240))]),
+        interrupted=None, generation_complete=None, turn_complete=done or None))
+
+
+def heard(text):
+    return NS(tool_call=None, server_content=NS(input_transcription=NS(text=text), output_transcription=None,
+                                                 model_turn=None, interrupted=None, generation_complete=None,
+                                                 turn_complete=None))
+
+
+def tool(name, **args):
+    return NS(tool_call=NS(function_calls=[NS(id="t1", name=name, args=args)]), server_content=None)
+
+
+class FakeSession:
+    def __init__(self, script):
+        self.script, self.sent, self.done = script, [], asyncio.Event()
+
+    async def send_realtime_input(self, **kw):
+        self.sent.append(kw)
+
+    async def send_tool_response(self, **kw):
+        pass
+
+    async def receive(self):
+        if self.done.is_set():
+            await asyncio.sleep(3600)
+        for m in self.script:
+            yield m
+            await asyncio.sleep(0)
+        self.done.set()
+
+
+class FakeWS:
+    def __init__(self, sess):
+        self.sess, self.out = sess, []
+
+    async def accept(self):
+        pass
+
+    async def receive(self):
+        await self.sess.done.wait()
+        await asyncio.sleep(0.05)
+        return {"type": "websocket.disconnect"}
+
+    async def send_text(self, t):
+        self.out.append(json.loads(t))
+
+    async def send_bytes(self, b):
+        self.out.append({"type": "audio"})
+
+    async def close(self):
+        pass
+
+
+def run_relay(monkeypatch, s, script):
+    sess = FakeSession(script)
+
+    class Conn:
+        async def __aenter__(self):
+            return sess
+
+        async def __aexit__(self, *a):
+            return False
+
+    client = NS(aio=NS(live=NS(connect=lambda **kw: Conn())))
+    monkeypatch.setattr(live, "live_client", lambda: client)
+    ws = FakeWS(sess)
+    asyncio.run(live.relay(ws, s, lambda: {}))
+    return sess, ws
+
+
+def test_claim_without_order_line_gets_corrected(monkeypatch):
+    """CS05 regression: the model said 'noted five packs' after only searching; code catches it."""
+    s = CallSession(get_store(), "R039")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    sess, _ = run_relay(monkeypatch, s, [
+        heard("I also need five packs of Saffola Gold 1 litre."),
+        tool("search_products", query="Saffola Gold 1 litre"),
+        said("Sure, I have noted five packs of Saffola Gold 1 litre. "),
+        said("What else can I add?", done=True),
+    ])
+    assert any(m.get("text") == UNRECORDED_ADD_CHECK for m in sess.sent)
+    assert any(c["action"] == "guard" for c in s.changes)
+
+
+def test_real_add_is_not_second_guessed(monkeypatch):
+    s = CallSession(get_store(), "R039")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    sess, _ = run_relay(monkeypatch, s, [
+        heard("पैराशूट 500 का आठ पीस भेजो"),
+        tool("set_order_item", sku_id="P001", quantity=8, unit="pieces"),
+        said("जी, Parachute 500 ml के 8 pieces मैंने नोट कर लिए हैं। और क्या चाहिए?", done=True),
+    ])
+    assert s.lines["P001"].quantity_units == 8
+    assert not any(m.get("text") == UNRECORDED_ADD_CHECK for m in sess.sent)
+
+
+def test_repeated_generation_is_dropped(monkeypatch):
+    """Gemini Live sometimes speaks its last reply twice with no new input; the repeat must not reach the phone."""
+    s = CallSession(get_store(), "R039")
+    line = "जी Anand ji, नमस्कार! और बताइए, दुकान के लिए और क्या-क्या सामान चाहिए?"
+    _, ws = run_relay(monkeypatch, s, [
+        heard("हाँ, Anand Stores बोल रहा हूँ।"),
+        said(line, done=True),
+        said("जी Anand ji, "), said("नमस्कार! और बताइए,"), said(" दुकान के लिए और"), said(" क्या-क्या सामान चाहिए?", done=True),
+    ])
+    agent = [t["text"] for t in s.transcript if t["role"] == "agent"]
+    assert agent == [line]
+    assert any(m["type"] == "flush_audio" for m in ws.out)
+    assert any(c["action"] == "guard" and "repeated" in c["reason"] for c in s.changes)
+
+
+def test_offer_is_not_a_claim():
+    assert not unrecorded_add("क्या मैं 6 पीस ऐड कर दूँ?", [])
+    assert not unrecorded_add("Shall I add six pieces of Parachute 200 ml?", [])
+    assert unrecorded_add("ठीक है, 5 पैक नोट कर लिया।", [{"tool": "search_products", "result": {}}])
+    assert not unrecorded_add("आपकी शिकायत नोट कर ली है", [{"tool": "log_complaint", "result": {}}])

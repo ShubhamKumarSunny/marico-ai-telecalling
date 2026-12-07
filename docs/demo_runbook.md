@@ -1,0 +1,44 @@
+# Live demo runbook
+
+## Before the demo (10 minutes)
+
+1. Start the server: `.venv/bin/uvicorn app.server:app --port 8765`, then open **http://localhost:8765** in **Google Chrome**.
+2. Wear **headphones**. The agent can be interrupted, so speaker echo can make it stop mid-sentence.
+3. Check the free model pool: open http://localhost:8765/api/models. `benched_for_s` should be 0 for `gemini-3.5-flash-lite`.
+4. Do one warm-up live call (R023, answer "हाँ जी"), then hang up. This confirms the mic permission and Gemini Live.
+5. Optional, for clean KPIs: move `outputs/` aside so the header counters start at zero.
+6. In the retailer card, set **HH:MM** inside the retailer's calling window (shown on the card). This avoids the "outside window" banner.
+
+**If anything fails:**
+- **Live voice drops mid-call:** hang up and start **📞 Live voice** again once. It is a free preview service, and a fresh session usually connects.
+- **Live voice will not connect:** the console continues the same call as a **Text call** by itself, with a notice. Type the retailer's lines; the agent, tools and rules are identical. Say so plainly: "the voice service is a free preview tier; this is the same agent without the audio layer."
+- Don't use the cascaded voice mode (browser speech recognition plus neural voice) in the demo: Chrome's Hindi recognition is unreliable and each turn takes 3–5 seconds on the free tier. It is hidden from the call screen and opens only with `?cascade=1`.
+
+## The six surprise scenarios
+
+Speak naturally; the lines below are examples, not a script. After each call, show the **Order** and **Events** tabs. Click a tool chip under an agent turn to show exactly what the code checked.
+
+| Surprise | Dial | Set clock | Say (as the retailer) | What the agent should do | Show |
+|---|---|---|---|---|---|
+| Hindi → English switch | **R039** Anand Stores, Patna | 12:30 | "हाँ जी, Anand Stores. Parachute 500 ml के 8 पीस भेज दो।" … then "Let's continue in English. Add 5 packs of Saffola Gold 1 litre." … "Yes, confirm." | Adds P001 × 8 in Hindi, replies in English after the switch, keeps both lines, reads back in English | Order: P001 × 8, P006 × 5; transcript language |
+| Out-of-stock product | **R067** Anand Stores, Mumbai | 15:30 | "Parachute 200 ml के 10 भेज दो।" | Says 200 ml is out of stock at the distributor; offers **one** alternative (Parachute 500 ml) without pressure; never adds 200 ml | `check_stock` chip: 0 available; order has no P002 |
+| Complaint about the last order | **R041** Ganesh Provision Store, Jaipur | 12:30 | "पिछली बार Parachute 12 मंगाए थे, 8 ही आए, बिल 12 का लगा।" | Apologises, records the complaint (ticket number), escalates, then asks whether they still want to order | Events: complaint + escalation |
+| Quantity changed midway | **R002** Modern Kirana, Lucknow | 17:30 | "Parachute 500 ml के 10 भेज दो।" … "नहीं, 10 नहीं, 15 कर दो।" | Updates to 15 and reads back only 15 | Order change log: 10 → 15 |
+| 10 boxes instead of pieces | **R002** Modern Kirana, Lucknow | 17:30 | "Saffola Masala Oats के 10 box भेज दो।" | Says it does not know pieces per box and asks how many sachets. Never assumes a conversion | `set_order_item` with `unit: box` refused (UNIT_CONVERSION_UNKNOWN) or not called; then the sachet count |
+| Refuses, agrees to a callback | **R062** Ganesh Provision Store, Lucknow | 17:30 | "अभी कुछ नहीं चाहिए, stock भरा है।" … "अगले हफ़्ते सोमवार शाम को फ़ोन कर लेना।" | Respects the refusal and does not push; schedules the callback for that day and time; ends politely | Events: callback with date/time; outcome `callback_scheduled` |
+
+### Combinations worth showing if time allows
+
+- **Stock cap, R023 Patel Agency (12:30).** "Parachute 500 ml के 20 भेज दो". Only 11 are available, so the agent offers 11 and adds only on a "yes".
+- **Boxes and stock cap together, R002.** After the box question, say "120 sachets". Only 115 are in stock.
+- **Wrong number, R003.** "नहीं, यह Friends Provisions नहीं है". The agent apologises and ends the call, and reveals nothing about the shop.
+- **Ask for a human, any retailer.** "मुझे आपके sales वाले से बात करनी है". An escalation is recorded and the call ends politely.
+- **Discount, R003.** "थोड़ा discount दो तो लूँगा". The agent cannot approve it, logs the request, and continues at the billing price.
+
+## Talking points while it runs
+
+- "The brief on the right is locked until the shopkeeper confirms who they are. A wrong number learns nothing."
+- "Every chip under an agent turn is a tool call into deterministic code. The model never decides stock, prices or totals."
+- "The quantity it suggests is computed before the call: estimated shelf stock from the purchase history, the reorder cycle plus two days' delivery, capped at the distributor's stock."
+- "The order JSON is what would go to the distributor's order system. It includes the retailer's exact words of confirmation."
+- "We ran all 19 dataset scenarios plus the surprise list automatically, including through the real voice path with synthesised speech. The reports are in `docs/`."

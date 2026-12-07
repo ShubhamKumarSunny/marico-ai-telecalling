@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+outputs/
+.pytest_cache/
+.DS_Store
+# challenge brief is Marico's document - keep it out of the repo
+Marico_Candidate_Challenge*.docx
+/Marico_Synthetic_Data.xlsx

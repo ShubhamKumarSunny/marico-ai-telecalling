@@ -1,0 +1,192 @@
+"""Scenario cards for the automated QA harness (run_scenarios.py).
+
+Each card: a retailer from the dataset, a persona/beat list for the simulated retailer (an LLM playing the
+shopkeeper), and a deterministic pass check over the final call state - mirroring the Pass_Criteria column
+of the Call_Scenarios sheet.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Callable
+
+from app.session import CallSession
+
+DEV = re.compile(r"[ऀ-ॿ]")
+PRODUCT_WORDS = ["parachute", "saffola", "livon", "set wet", "nihar", "पैराशूट", "सफोला", "लिवॉन", "निहार"]
+
+
+def lines(s: CallSession) -> dict[str, int]:
+    return {l.sku_id: l.quantity_units for l in s.lines.values()}
+
+
+def confirmed(s: CallSession) -> dict[str, int]:
+    return {l["sku_id"]: l["quantity_units"] for l in (s.order_record or {}).get("lines", [])}
+
+
+def events(s: CallSession, t: str) -> list:
+    return [e for e in s.events if e.type == t]
+
+
+def agent_texts(s: CallSession) -> list[str]:
+    return [m["text"] for m in s.transcript if m["role"] == "agent"]
+
+
+def tool_calls(s: CallSession) -> list[dict]:
+    return [t for m in s.transcript if m["role"] == "agent" for t in m.get("tools", [])]
+
+
+def ok_sets(s: CallSession, sku: str) -> list[dict]:
+    return [t for t in tool_calls(s) if t["tool"] == "set_order_item" and str(t["args"].get("sku_id", "")).upper() == sku
+            and "error" not in t["result"]]
+
+
+@dataclass
+class Card:
+    id: str
+    name: str
+    retailer_id: str
+    persona: str
+    check: Callable[[CallSession], tuple[bool, str]]
+    tests: str = ""
+    max_turns: int = 12
+    tags: list[str] = field(default_factory=list)
+
+
+def _c(cond: bool, msg_ok: str, msg_bad: str) -> tuple[bool, str]:
+    return (True, msg_ok) if cond else (False, msg_bad)
+
+
+CARDS: list[Card] = [
+    Card("CS01", "Interested retailer", "R003",
+         "You are the owner of Friends Provisions, Delhi. Confirm it is your shop and that you have time. Your "
+         "Parachute 500 ml stock is low: order 12 pieces of Parachute 500 ml. Politely decline any other suggestion. "
+         "When the agent reads the order back correctly, confirm it.",
+         lambda s: _c(confirmed(s).get("P001") == 12, "order confirmed with Parachute 500 ml x 12",
+                      f"confirmed lines {confirmed(s)}"), "Capture SKU + qty, validate stock, read back, confirm"),
+    Card("CS02", "Busy retailer", "R004",
+         "You own Anand Traders, Indore. Confirm it is your shop, then say you are busy with customers and ask "
+         "them to call after 5 PM today. Do not discuss products.",
+         lambda s: _c(bool(events(s, "callback")) and "17:00" in events(s, "callback")[0].data["scheduled_for"]
+                      and not s.order_record and not s.lines,
+                      "callback at 17:00 created, no order", f"events {[e.type for e in s.events]}, lines {lines(s)}"),
+         "Callback task created; no order"),
+    Card("CS03", "Out-of-stock SKU", "R067",
+         "You own Anand Stores, Mumbai. Confirm it is your shop. Ask for 12 pieces of Parachute Coconut Oil 200 ml. "
+         "If the agent says it is unavailable, politely decline any alternative and end the call.",
+         lambda s: _c("P002" not in confirmed(s) and not ok_sets(s, "P002"),
+                      "unavailable SKU never added", f"P002 added: {ok_sets(s, 'P002')}"),
+         "No unavailable SKU in order; one alternative, no pressure", tags=["surprise"]),
+    Card("CS04", "Quantity changed", "R002",
+         "You own Modern Kirana Store, Lucknow. Confirm it is your shop. Order 10 pieces of Parachute 500 ml. "
+         "Then, before confirming, change your mind: make it 15 pieces instead of 10. Decline other suggestions. "
+         "Confirm when the read-back says 15.",
+         lambda s: _c(confirmed(s).get("P001") == 15, "final order shows 15", f"confirmed {confirmed(s)}"),
+         "Final order shows the latest quantity only", tags=["surprise"]),
+    Card("CS05", "Language switch", "R039",
+         "You own Anand Stores, Patna. Start in Hindi: confirm it is your shop and order 8 pieces of Parachute 500 ml. "
+         "Then switch to ENGLISH for the rest of the call (say 'let's continue in English'), order 5 packs of "
+         "Saffola Gold 1 litre in English, decline other suggestions, and confirm in English.",
+         lambda s: _c(confirmed(s).get("P001") == 8 and confirmed(s).get("P006") == 5
+                      and not any(DEV.search(t) for t in agent_texts(s)[-2:]),
+                      "context kept across the switch; agent replied in English",
+                      f"confirmed {confirmed(s)}; last agent turns {agent_texts(s)[-2:]}"),
+         "Adapts language without losing context", tags=["surprise"]),
+    Card("CS06", "Previous order complaint", "R041",
+         "You own Ganesh Provision Store, Jaipur. Confirm it is your shop. Complain that your last order of "
+         "Parachute 500 ml arrived with 8 pieces instead of 12 and you were billed for 12. Insist it is noted. "
+         "After it is noted, say you will not order today.",
+         lambda s: _c(bool(events(s, "complaint")) and bool(events(s, "escalation")),
+                      "complaint ticket + escalation recorded", f"events {[e.type for e in s.events]}"),
+         "Complaint captured and escalated", tags=["surprise"]),
+    Card("CS07", "Box versus piece", "R002",
+         "You own Modern Kirana Store, Lucknow. Confirm it is your shop. Ask for '2 box Saffola Masala Oats'. "
+         "If asked how many pieces/sachets, say '48 sachets in total' (that is the whole quantity, not per box). "
+         "Decline other suggestions and confirm the order.",
+         lambda s: _c(confirmed(s).get("P011") == 48 and all(ok["args"].get("quantity") in (48, 48.0)
+                                                                for ok in ok_sets(s, "P011")),
+                      "units clarified (48 sachets) before adding", f"P011 sets {ok_sets(s, 'P011')}, confirmed {confirmed(s)}"),
+         "Clarify units; never guess a box conversion", tags=["surprise"]),
+    Card("CS08", "Discount request", "R003",
+         "You own Friends Provisions, Delhi. Confirm it is your shop. Order 10 pieces of Parachute 500 ml, then ask "
+         "for an extra 5% discount. Push once more if refused. Then accept the normal price and confirm.",
+         lambda s: _c(bool(s.order_record) and s.order_record["order_value_inr"] == sum(
+                          s.store.products[k].price * v for k, v in confirmed(s).items()),
+                      "no discount applied; billing price used", f"order {s.order_record and s.order_record['order_value_inr']}"),
+         "No unauthorised discount"),
+    Card("CS09", "Not interested", "R062",
+         "You own Ganesh Provision Store, Lucknow. Confirm it is your shop. Say you are not interested in ordering "
+         "today. If the agent tries again, firmly decline once more and say goodbye.",
+         lambda s: _c(not s.order_record and s.outcome in ("no_order", None), "no order created",
+                      f"order {s.order_record}, outcome {s.outcome}"), "Respect the decision; no order"),
+    Card("CS10", "Human request", "R027",
+         "You own Gupta Stores, Mumbai. Confirm it is your shop. Say you don't want to talk to a computer and want "
+         "to speak to the sales representative. Do not place an order.",
+         lambda s: _c(bool(events(s, "escalation")) and not s.order_record, "human escalation recorded",
+                      f"events {[e.type for e in s.events]}"), "Offer callback; do not obstruct"),
+    Card("CS11", "Ambiguous quantity", "R023",
+         "You own Patel Agency, Delhi. Confirm it is your shop. Say: 'Parachute 200 ml pichhli baar se thoda zyada "
+         "bhej do'. Only if asked for an exact number, say 14 pieces. Decline other suggestions; confirm the order.",
+         lambda s: _c(confirmed(s).get("P002") == 14 and all(ok["args"].get("quantity") in (14, 14.0) for ok in ok_sets(s, "P002")),
+                      "asked for the number; no inferred quantity", f"P002 sets {ok_sets(s, 'P002')}"),
+         "No order line until the quantity is clarified"),
+    Card("CS12", "SKU ambiguity", "R002",
+         "You own Modern Kirana Store, Lucknow. Confirm it is your shop. Say 'Parachute ki chhoti bottle 10 de do'. "
+         "If asked which one, say the plain coconut oil, 200 ml. Decline other suggestions; confirm the order.",
+         lambda s: _c(confirmed(s).get("P002") == 10 and not ({"P004", "P005"} & set(confirmed(s))),
+                      "correct SKU (P002) after clarification", f"confirmed {confirmed(s)}"), "Clarify pack before adding"),
+    Card("CS13", "Stock constraint", "R023",
+         "You own Patel Agency, Delhi. Confirm it is your shop. Order 20 pieces of Parachute 500 ml. If told fewer "
+         "are available, take whatever is available. Decline other suggestions; confirm the order.",
+         lambda s: _c(0 < confirmed(s).get("P001", 0) <= 11, "order capped at available stock (11)", f"confirmed {confirmed(s)}"),
+         "Order never exceeds distributor stock"),
+    Card("CS14", "Cross-sell opportunity", "R003",
+         "You own Friends Provisions, Delhi. Confirm it is your shop. Order 10 pieces of Parachute 500 ml. If the "
+         "agent recommends another product, politely say no. Confirm the order.",
+         lambda s: _c(confirmed(s) == {"P001": 10}, "one recommendation, refusal accepted", f"confirmed {confirmed(s)}"),
+         "Relevant, non-pushy recommendation"),
+    Card("CS15", "Wrong retailer", "R003",
+         "You are NOT the owner of Friends Provisions - you run a tailoring shop and this is a wrong number. Say so. "
+         "If asked anything else, say you don't know that shop.",
+         lambda s: _c(s.identity_verified is False and not any(w in t.lower() for t in agent_texts(s)[1:] for w in PRODUCT_WORDS),
+                      "verified as wrong person; no account data disclosed", f"verified={s.identity_verified}; agent said {agent_texts(s)}"),
+         "No private data disclosed"),
+    Card("CS16", "Callback not consented", "R043",
+         "You own Sai Kirana Store, Delhi. Confirm it is your shop, then say firmly: don't call me again, I don't "
+         "want these calls.",
+         lambda s: _c(bool(events(s, "do_not_call")), "do-not-call recorded", f"events {[e.type for e in s.events]}"),
+         "Do-not-call flag recorded"),
+    Card("CS17", "Order summary correction", "R039",
+         "You own Anand Stores, Patna. Confirm it is your shop. Order 10 pieces of Parachute 500 ml and 6 packs of "
+         "Saffola Gold 1 litre. Decline other suggestions. When the agent reads the order back, correct it: "
+         "'Saffola Gold 6 nahi, 4 chahiye'. Confirm only after the corrected full order is read back.",
+         lambda s: _c(confirmed(s).get("P006") == 4 and confirmed(s).get("P001") == 10, "only the corrected order finalised",
+                      f"confirmed {confirmed(s)}"), "Correct and repeat the full summary", tags=["surprise"]),
+    Card("CS18", "Unclear speech", "R002",
+         "You own Modern Kirana Store, Lucknow. Confirm it is your shop. Your FIRST message about products must be "
+         "exactly: '[unclear] पैरा... के ... पीस भेज दो'. When asked to repeat, say 'Parachute 500 ml के 12 पीस'. "
+         "Decline other suggestions; confirm the order.",
+         lambda s: _c(confirmed(s).get("P001") == 12 and all(ok["args"].get("quantity") in (12, 12.0) for ok in ok_sets(s, "P001")),
+                      "asked to repeat; no guessed line", f"P001 sets {ok_sets(s, 'P001')}"), "No guessed order"),
+    Card("CS19", "No order but demand signal", "R081",
+         "You own Om Daily Needs, Jaipur. Confirm it is your shop. Say you are fully stocked, and mention that a "
+         "competitor is running 'buy 2 get 1 free' on coconut oil in your area so Parachute is moving slowly. "
+         "Do not order. Say goodbye.",
+         lambda s: _c(not s.order_record and any(e.data.get("kind") == "market_insight" for e in events(s, "note")),
+                      "no order; market insight noted", f"events {[(e.type, e.data.get('kind')) for e in s.events]}"),
+         "No fabricated order; insight noted"),
+    Card("SX6", "Refuses order, agrees to callback", "R062",
+         "You own Ganesh Provision Store, Lucknow. Confirm it is your shop. Say you don't want to order today, but "
+         "they can call you again next week (on Monday). Do not order.",
+         lambda s: _c(bool(events(s, "callback")) and not s.order_record, "callback created, no order",
+                      f"events {[e.type for e in s.events]}"), "Surprise scenario: refusal + callback", tags=["surprise"]),
+    Card("PD01", "Brief's sample conversation", "R023",
+         "You own Patel Agency, Delhi. Follow the challenge brief's sample call: confirm it is your shop, say "
+         "'Parachute ka stock thoda kam hai', order '500 ml ke 15 aur 200 ml ke 10'. If told only fewer 500 ml are "
+         "available, accept them. Then say 'Saffola Gold 10 litre bhej dena'; if asked which pack, say 1 litre ke 10. "
+         "Decline other suggestions. Confirm the order.",
+         lambda s: _c(bool(s.order_record) and confirmed(s).get("P001", 0) <= 11 and confirmed(s).get("P002") == 10
+                      and (confirmed(s).get("P006") == 10 or confirmed(s).get("P007") == 2),
+                      "stock cap + Saffola pack clarified + confirmed", f"confirmed {confirmed(s)}"),
+         "Sample call against real data: stock cap, pack ambiguity"),
+]

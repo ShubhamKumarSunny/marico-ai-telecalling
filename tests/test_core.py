@@ -1,0 +1,185 @@
+"""Deterministic guard-rail tests: no LLM involved. Each test names the Call_Scenario it protects."""
+import pytest
+
+from app import session as session_mod
+from app.catalog import search_products, to_units
+from app.data import get_store
+from app.planner import build_brief, build_queue, salutation
+from app.session import CallSession
+from app.tools import run_tool
+
+R = "R002"  # Modern Kirana Store, Lucknow, Hindi, distributor D001
+
+
+@pytest.fixture(autouse=True)
+def _tmp_outputs(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_mod, "OUTPUT_DIR", tmp_path)
+
+
+@pytest.fixture
+def store():
+    return get_store()
+
+
+def verified(store, rid=R):
+    s = CallSession(store, rid)
+    assert run_tool(s, "verify_identity", {"is_correct_person": True})["verified"]
+    return s
+
+
+def test_data_as_of_date_is_snapshot(store):
+    assert store.as_of.isoformat() == "2026-11-20" and store.as_of_consistent
+
+
+def test_dnc_retailers_never_queued(store):
+    q = {e.retailer_id: e for e in build_queue(store)}
+    for rid in ("R001", "R025", "R082"):
+        assert q[rid].action == "skip"
+    assert sum(e.action == "call" for e in q.values()) == 97
+
+
+def test_cs01_happy_path_structured_order(store):
+    s = verified(store)
+    assert "error" not in run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 15, "unit": "pieces"})
+    assert "error" not in run_tool(s, "read_back_order", {})
+    res = run_tool(s, "confirm_order", {"retailer_words": "haan confirm kar dijiye"})
+    assert res["ok"]
+    rec = s.order_record
+    assert rec["retailer_id"] == R and rec["distributor_id"] == "D001"
+    assert rec["lines"][0]["sku_id"] == "P001" and rec["lines"][0]["quantity_units"] == 15
+    assert rec["order_value_inr"] == 15 * 176          # billing price, not MRP
+    assert rec["confirmation_status"] == "CONFIRMED"
+
+
+def test_cs03_out_of_stock_sku_cannot_be_added(store):
+    s = verified(store)
+    res = run_tool(s, "set_order_item", {"sku_id": "P012", "quantity": 2, "unit": "pieces"})  # D001 P012 = 0
+    assert "OUT_OF_STOCK" in res["error"]
+    alts = run_tool(s, "check_stock", {"sku_id": "P012"})["alternatives_in_stock"]
+    assert len(alts) == 1 and alts[0]["sku_id"] == "P013"   # Livon Serum 50 ml: same product, other pack
+    assert s.lines == {}
+
+
+def test_cs04_quantity_change_keeps_latest_only(store):
+    s = verified(store)
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 10, "unit": "pieces"})
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 15, "unit": "pieces"})
+    run_tool(s, "read_back_order", {})
+    run_tool(s, "confirm_order", {"retailer_words": "haan"})
+    assert s.order_record["lines"][0]["quantity_units"] == 15
+    assert [c["to"] for c in s.order_record["change_log"]] == [10, 15]
+
+
+def test_cs07_boxes_are_not_converted(store):
+    s = verified(store)
+    res = run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 2, "unit": "boxes"})
+    assert "UNIT_CONVERSION_UNKNOWN" in res["error"] and not s.lines
+
+
+def test_cs12_small_bottle_is_ambiguous(store):
+    m = search_products(store, "Parachute small bottle")
+    assert m.status == "ambiguous" and {p.sku_id for p in m.candidates} == {"P002", "P004", "P005"}
+
+
+def test_saffola_gold_10_litres_is_ambiguous_between_packs(store):
+    m = search_products(store, "Saffola Gold 10 litre")
+    assert m.status == "ambiguous" and {p.sku_id for p in m.candidates} == {"P006", "P007"}
+    assert to_units(store.products["P006"], 10, "litre").units == 10
+    assert to_units(store.products["P007"], 10, "litre").units == 2
+
+
+def test_cs13_quantity_above_stock_refused(store):
+    s = verified(store)
+    res = run_tool(s, "set_order_item", {"sku_id": "P007", "quantity": 10, "unit": "pieces"})  # D001 P007 = 7
+    assert "STOCK_LIMIT" in res["error"] and "only 7" in res["error"]
+    assert "error" not in run_tool(s, "set_order_item", {"sku_id": "P007", "quantity": 7, "unit": "pieces"})
+
+
+def test_cs15_wrong_person_gets_nothing(store):
+    s = CallSession(store, R)
+    res = run_tool(s, "verify_identity", {"is_correct_person": False, "note": "not this shop"})
+    assert res["verified"] is False and "brief" not in res
+    assert "IDENTITY_NOT_VERIFIED" in run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 1, "unit": "pieces"})["error"]
+    found = run_tool(s, "search_products", {"query": "Parachute 500 ml"})
+    assert all("retailer_last_qty" not in c for c in found["candidates"])
+
+
+def test_cs16_do_not_call_recorded(store):
+    s = verified(store, "R003")
+    run_tool(s, "record_do_not_call", {"reason": "asked not to be called"})
+    assert any(e.type == "do_not_call" for e in s.events) and store.retailer("R003").do_not_call
+    store.retailer("R003").do_not_call = False   # restore shared store
+
+
+def test_cs17_confirm_requires_readback_of_latest_version(store):
+    s = verified(store)
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 12, "unit": "pieces"})
+    assert "READ_BACK_REQUIRED" in run_tool(s, "confirm_order", {"retailer_words": "haan"})["error"]
+    run_tool(s, "read_back_order", {})
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 10, "unit": "pieces"})   # correction
+    assert "READ_BACK_REQUIRED" in run_tool(s, "confirm_order", {"retailer_words": "haan"})["error"]
+    run_tool(s, "read_back_order", {})
+    assert run_tool(s, "confirm_order", {"retailer_words": "haan sahi hai"})["ok"]
+    assert s.order_record["lines"][0]["quantity_units"] == 10
+
+
+def test_order_cannot_end_as_placed_without_confirmation(store):
+    s = verified(store)
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 5, "unit": "pieces"})
+    assert "ORDER_NOT_CONFIRMED" in run_tool(s, "end_call", {"outcome": "order_placed", "summary": "x"})["error"]
+    assert run_tool(s, "end_call", {"outcome": "no_order", "summary": "declined"})["ok"]
+    assert s.order_status == "abandoned" and s.order_record is None
+
+
+def test_cs02_callback_after_5pm(store):
+    from datetime import datetime
+    s = CallSession(store, R, clock=datetime(2026, 11, 20, 11, 0))
+    res = run_tool(s, "schedule_callback", {"day": "today", "time": "17:00", "reason": "busy"})
+    assert res["callback"]["scheduled_for"] == "2026-11-20T17:00"
+
+
+def test_cs06_complaint_creates_ticket_and_escalation(store):
+    s = verified(store)
+    res = run_tool(s, "log_complaint", {"issue": "wrong quantity delivered", "details": "got 8 not 12",
+                                        "related_to_previous_order": True})
+    assert res["ticket_id"].startswith("TKT-")
+    assert {e.type for e in s.events} >= {"complaint", "escalation"}
+
+
+def test_recommendations_respect_stock_and_history(store):
+    for rid in list(store.retailers)[:40]:
+        b = build_brief(store, rid)
+        for x in b.core + b.also_due:
+            assert 0 < x.suggested_qty <= x.stock_available
+        if b.cross_sell:
+            assert b.cross_sell.sku_id not in store.history_for(rid)
+            assert b.cross_sell.suggested_qty <= b.cross_sell.stock_available
+
+
+def test_salutation_avoids_deity_names(store):
+    names = {r.name: salutation(r) for r in store.retailers.values()}
+    assert names["Sharma Traders"] == "Sharma ji"
+    assert names["Ganesh Kirana Store"] is None and names["Friends Provisions"] is None
+
+
+def test_selling_unit_and_sized_pack_phrases_are_pieces():
+    from app.catalog import to_units
+    st = get_store()
+    gold1 = st.products["P006"]                       # selling unit "1-litre pack"
+    for unit in ("1-litre pack", "1-litre packs", "1 litre pack", "1l packs", "packs"):
+        r = to_units(gold1, 4, unit)
+        assert r.ok and r.units == 4, unit
+    r = to_units(gold1, 4, "5 litre pack")            # a different pack size is a question, not a guess
+    assert not r.ok and "does not match" in r.error
+
+
+def test_interrupted_readback_blocks_confirmation(tmp_path):
+    s = CallSession(get_store(), "R039", mode="test")
+    s.verify_identity(True, "test")
+    s.set_item("P001", 10, "pieces")
+    s.read_back()
+    s.invalidate_readback("retailer interrupted the read-back")
+    with pytest.raises(session_mod.ToolError, match="READ_BACK_REQUIRED"):
+        s.confirm("haan")
+    s.read_back()
+    assert s.confirm("haan")["ok"]

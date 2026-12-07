@@ -1,0 +1,220 @@
+"""Tool surface exposed to the LLM (text agent and live voice agent share this exact set).
+
+Specs are plain JSON-schema dicts so they can be handed to any provider.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .catalog import search_products, to_units
+from .session import CallSession, ToolError, alternatives
+
+TOOL_SPECS: list[dict[str, Any]] = [
+    {
+        "name": "verify_identity",
+        "description": "Call right after the person answers. Records whether you are speaking with the named shop. "
+                       "Returns the private call brief (history, recommendations) ONLY if verified.",
+        "parameters": {"type": "object", "properties": {
+            "is_correct_person": {"type": "boolean", "description": "True only if they confirmed this is the named shop."},
+            "note": {"type": "string", "description": "What they said, briefly."}},
+            "required": ["is_correct_person"]},
+    },
+    {
+        "name": "search_products",
+        "description": "Find Marico SKUs matching what the retailer said (brand, product, pack size, e.g. "
+                       "'Parachute 200 ml', 'Saffola Gold', 'Parachute small bottle'). Write the query in English. "
+                       "If status is 'ambiguous', ask the retailer which one - never pick for them.",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string"}}, "required": ["query"]},
+    },
+    {
+        "name": "check_stock",
+        "description": "Distributor stock for one SKU (at this retailer's mapped distributor), with alternatives if it is out.",
+        "parameters": {"type": "object", "properties": {"sku_id": {"type": "string"}}, "required": ["sku_id"]},
+    },
+    {
+        "name": "set_order_item",
+        "description": "Add a SKU to the order or change its quantity. 'quantity' is the NEW TOTAL for that SKU "
+                       "(if they say 'make it 15', send 15). 'unit' is the unit word the retailer used: pieces, "
+                       "bottles, packets, dozen, litre, kg, box, carton, peti... Boxes/cartons have no known "
+                       "conversion and will be refused - ask for pieces instead.",
+        "parameters": {"type": "object", "properties": {
+            "sku_id": {"type": "string"},
+            "quantity": {"type": "number"},
+            "unit": {"type": "string", "description": "Unit word as spoken; 'pieces' if none was said."},
+            "spoken_as": {"type": "string", "description": "The retailer's words for this item."}},
+            "required": ["sku_id", "quantity", "unit"]},
+    },
+    {
+        "name": "remove_order_item",
+        "description": "Remove a SKU from the order.",
+        "parameters": {"type": "object", "properties": {"sku_id": {"type": "string"}}, "required": ["sku_id"]},
+    },
+    {
+        "name": "read_back_order",
+        "description": "Get the full current order to read back to the retailer before confirmation. Must be called "
+                       "again after ANY change.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "confirm_order",
+        "description": "Finalise the order ONLY after you read back the latest order and the retailer clearly said yes.",
+        "parameters": {"type": "object", "properties": {
+            "retailer_words": {"type": "string", "description": "The retailer's exact confirmation words."}},
+            "required": ["retailer_words"]},
+    },
+    {
+        "name": "schedule_callback",
+        "description": "Create a callback task when the retailer is busy or asks to be called later.",
+        "parameters": {"type": "object", "properties": {
+            "day": {"type": "string", "description": "'today', 'tomorrow' or YYYY-MM-DD"},
+            "time": {"type": "string", "description": "24h HH:MM if they gave a time, e.g. 'after 5 PM' -> '17:00'. "
+                                                      "Omit to use their preferred calling window."},
+            "reason": {"type": "string"}}, "required": ["day", "reason"]},
+    },
+    {
+        "name": "log_complaint",
+        "description": "Record a complaint (wrong/short/damaged delivery, billing issue...). Creates a ticket and "
+                       "escalates to a human. Never ignore a complaint.",
+        "parameters": {"type": "object", "properties": {
+            "issue": {"type": "string", "description": "Short category, e.g. 'wrong quantity delivered'"},
+            "details": {"type": "string"},
+            "related_to_previous_order": {"type": "boolean"}},
+            "required": ["issue", "details", "related_to_previous_order"]},
+    },
+    {
+        "name": "escalate_to_human",
+        "description": "Hand over to a human sales representative: the retailer asks for a person, a request is "
+                       "outside your authority (discounts, credit, returns), or you cannot understand them after "
+                       "two attempts.",
+        "parameters": {"type": "object", "properties": {
+            "reason": {"type": "string"},
+            "urgency": {"type": "string", "enum": ["normal", "high"]}}, "required": ["reason"]},
+    },
+    {
+        "name": "record_do_not_call",
+        "description": "The retailer asked not to be called again. Records the do-not-call preference.",
+        "parameters": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]},
+    },
+    {
+        "name": "log_note",
+        "description": "Record useful information for the sales team without creating an order: competitor "
+                       "promotions or prices, demand signals, discount requests, product feedback.",
+        "parameters": {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": ["market_insight", "discount_request", "product_feedback", "other"]},
+            "details": {"type": "string"}}, "required": ["kind", "details"]},
+    },
+    {
+        "name": "end_call",
+        "description": "End the call after your goodbye line.",
+        "parameters": {"type": "object", "properties": {
+            "outcome": {"type": "string", "enum": ["order_placed", "callback_scheduled", "no_order",
+                                                   "escalated", "do_not_call", "wrong_person"]},
+            "summary": {"type": "string", "description": "One-line call summary for the CRM."}},
+            "required": ["outcome", "summary"]},
+    },
+]
+
+TOOL_NAMES = {t["name"] for t in TOOL_SPECS}
+
+# The model sometimes says an item is "noted" without calling set_order_item. Code checks the claim against the cart.
+# Only completed actions count: "ऐड कर दूँ?" / "shall I add" is an offer, not a claim.
+_DONE_HI = r"(?:कर |हो )?(?:लिया|लिए|ली|दिया|दिए|दी|गया|गए|गई)"
+_DONE_EN = r"(?:kar |ho )?(?:liya|liye|li|diya|diye|di|gaya|gaye|gayi)\b"
+_ADD_CLAIM = re.compile(
+    r"\b(?:added|adding|noted|put (?:it|that|them) down|written (?:it|that|them) down)\b"
+    rf"|(?:नोट|जोड़|ऐड|add|लिख) {_DONE_HI}|\b(?:note|add|likh|jod) {_DONE_EN}", re.I)
+# Turns that record something other than an order line may legitimately say "noted".
+_OTHER_RECORDS = {"read_back_order", "confirm_order", "schedule_callback", "log_complaint", "escalate_to_human",
+                  "record_do_not_call", "log_note", "end_call", "remove_order_item"}
+UNRECORDED_ADD_CHECK = (
+    "[System check, not from the retailer: nothing was added to the order in your last turn - the cart did not "
+    "change. If the retailer asked for an item, call set_order_item for it now and then tell them in a few words "
+    "that it is added; if the item or quantity is unclear, ask. Do not mention this check.]")
+
+
+def unrecorded_add(text: str, tools: list[dict]) -> bool:
+    """True when the agent says it took an item but no order line changed in that turn."""
+    if not _ADD_CLAIM.search(text or ""):
+        return False
+    if any(t["tool"] in _OTHER_RECORDS for t in tools):
+        return False
+    return not any(t["tool"] == "set_order_item" and t["result"].get("ok") for t in tools)
+
+
+def _search(s: CallSession, query: str) -> dict:
+    m = search_products(s.store, query)
+    cands = [s.product_view(p.sku_id) for p in m.candidates]
+    if s.identity_verified is not True:
+        for c in cands:
+            c.pop("retailer_last_qty", None)
+    usual = [c for c in cands if c.get("retailer_last_qty")]
+    out: dict = {"status": m.status, "candidates": cands, "order_changed": False,
+                 "next": "Searching adds nothing. If the retailer asked for a quantity, call set_order_item before "
+                         "you reply; never say it is added or noted until set_order_item returns ok."}
+    if m.note:
+        out["note"] = m.note
+    if m.status == "ambiguous":
+        out["instruction"] = "Ask the retailer which one they mean (e.g. by pack size/variant). Do not choose for them."
+        if len(usual) == 1:
+            out["hint"] = (f"The retailer usually buys {usual[0]['product']} (last {usual[0]['retailer_last_qty']}). "
+                           f"You may ask 'wahi wala?' but must get a yes.")
+    oos = [c for c in cands if c["available_units"] == 0]
+    if oos:
+        out["stock_warning"] = "Some candidates are out of stock at the distributor; never add those."
+        for c in oos:
+            alt = alternatives(s.store, s.retailer.retailer_id, c["sku_id"])
+            c["if_requested_offer_only"] = alt[0] if alt else None
+        out["instruction"] = (out.get("instruction", "") + " If the retailer wants an out-of-stock item, say it "
+                              "is unavailable and offer ONLY its 'if_requested_offer_only' alternative, once, "
+                              "without pressure.").strip()
+    return out
+
+
+def run_tool(s: CallSession, name: str, args: dict | None) -> dict:
+    args = dict(args or {})
+    try:
+        if name == "verify_identity":
+            return s.verify_identity(bool(args.get("is_correct_person")), args.get("note", ""))
+        if name == "search_products":
+            return _search(s, str(args.get("query", "")))
+        if name == "check_stock":
+            return s.check_stock(str(args["sku_id"]).upper())
+        if name == "set_order_item":
+            sku = str(args["sku_id"]).upper()
+            if sku not in s.store.products:
+                raise ToolError(f"UNKNOWN_SKU {sku}. Use search_products.")
+            q = to_units(s.store.products[sku], float(args["quantity"]), args.get("unit"))
+            if not q.ok:
+                raise ToolError(q.error)
+            res = s.set_item(sku, q.units, args.get("spoken_as", ""))
+            if q.note:
+                res["conversion"] = q.note + " - say this back to the retailer."
+            return res
+        if name == "remove_order_item":
+            return s.remove_item(str(args["sku_id"]).upper())
+        if name == "read_back_order":
+            return s.read_back()
+        if name == "confirm_order":
+            return s.confirm(str(args.get("retailer_words", "")))
+        if name == "schedule_callback":
+            return s.schedule_callback(str(args.get("day", "today")), args.get("time"), str(args.get("reason", "")))
+        if name == "log_complaint":
+            return s.log_complaint(str(args.get("issue", "")), str(args.get("details", "")),
+                                   bool(args.get("related_to_previous_order", True)))
+        if name == "escalate_to_human":
+            return s.escalate(str(args.get("reason", "")), str(args.get("urgency", "normal")))
+        if name == "record_do_not_call":
+            return s.record_dnc(str(args.get("reason", "")))
+        if name == "log_note":
+            return s.log_note(str(args.get("kind", "other")), str(args.get("details", "")))
+        if name == "end_call":
+            return s.end_call(str(args.get("outcome", "no_order")), str(args.get("summary", "")))
+        return {"error": f"Unknown tool {name}"}
+    except ToolError as e:
+        return {"ok": False, "error": str(e), "order_changed": False, "cart": s.cart(),
+                "instruction": "This did NOT happen. Do not tell the retailer it was done; follow the error message."}
+    except (KeyError, ValueError, TypeError) as e:
+        return {"ok": False, "error": f"Bad arguments for {name}: {e}", "order_changed": False,
+                "instruction": "This did NOT happen. Retry with correct arguments or ask the retailer."}
