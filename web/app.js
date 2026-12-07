@@ -293,7 +293,7 @@ function stopSpeaking() { S.speaking = false; S.audioQ.forEach((a) => { a.pause(
 async function speakThenListen(text) {
   await speak(text);
   if (S.mode === "voice" && $("#handsfree").checked && S.call && !S.call.ended) startListening();
-  else setStatus("", "Your turn - type or press the mic");
+  else setStatus("", S.mode === "voice" ? "Your turn - type or press the mic" : "Your turn - type what the retailer says");
 }
 
 /* ---------------- voice: STT (Chrome Web Speech API) ---------------- */
