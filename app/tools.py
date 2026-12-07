@@ -68,7 +68,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "name": "schedule_callback",
         "description": "Create a callback task when the retailer is busy or asks to be called later.",
         "parameters": {"type": "object", "properties": {
-            "day": {"type": "string", "description": "'today', 'tomorrow' or YYYY-MM-DD"},
+            "day": {"type": "string", "description": "As the retailer said it: 'today', 'tomorrow', 'parso', a "
+                                                     "weekday ('Monday', 'somvar') or 'next week'. Code works out the "
+                                                     "date; say back the date it returns (say_it_as)."},
             "time": {"type": "string", "description": "24h HH:MM if they gave a time, e.g. 'after 5 PM' -> '17:00'. "
                                                       "Omit to use their preferred calling window."},
             "reason": {"type": "string"}}, "required": ["day", "reason"]},

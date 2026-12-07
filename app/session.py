@@ -64,6 +64,39 @@ def alternatives(store: DataStore, retailer_id: str, sku_id: str, need: int = 1)
             for _, _, q, a in out[:1]]
 
 
+_WEEKDAYS = [  # Monday = 0; English, romanized Hindi and Devanagari, as a retailer or the model may say them
+    ("monday", "mon", "somvar", "somwar", "सोमवार"), ("tuesday", "tue", "mangalvar", "mangalwar", "मंगलवार"),
+    ("wednesday", "wed", "budhvar", "budhwar", "बुधवार"),
+    ("thursday", "thu", "guruvar", "guruwar", "brihaspativar", "गुरुवार", "बृहस्पतिवार"),
+    ("friday", "fri", "shukravar", "shukrawar", "शुक्रवार"), ("saturday", "sat", "shanivar", "shaniwar", "शनिवार"),
+    ("sunday", "sun", "ravivar", "raviwar", "itvaar", "itwar", "रविवार", "इतवार")]
+
+
+def resolve_day(day: str, today) -> "datetime.date":
+    """The callback day, worked out in code from the call's own date (the model gets weekdays wrong)."""
+    d = (day or "today").strip().lower()
+    words = set(d.replace(",", " ").split())
+    for i, names in enumerate(_WEEKDAYS):
+        if words & set(names) or any(n in d for n in names if len(n) > 3):
+            ahead = (i - today.weekday()) % 7 or 7          # the next one, never today
+            return today + timedelta(days=ahead)
+    if "day after" in d or words & {"parso", "parson", "परसों"}:
+        return today + timedelta(days=2)
+    if words & {"tomorrow", "kal", "कल"}:
+        return today + timedelta(days=1)
+    if words & {"today", "aaj", "आज", "now", "abhi"}:
+        return today
+    if "next week" in d or "agle hafte" in d or "अगले हफ्ते" in d or "अगले हफ़्ते" in d:
+        return today + timedelta(days=7 - today.weekday())     # next Monday
+    try:
+        when = datetime.strptime(d, "%Y-%m-%d").date()
+    except ValueError:
+        raise ToolError(f"UNKNOWN_DAY '{day}'. Use today, tomorrow, a weekday name (e.g. 'Monday') or YYYY-MM-DD.")
+    if when < today or when > today + timedelta(days=60):
+        raise ToolError(f"DATE_OUT_OF_RANGE: {when} - today is {today:%A %d %B %Y}. Use a weekday name instead.")
+    return when
+
+
 class CallSession:
     def __init__(self, store: DataStore, retailer_id: str, mode: str = "text", clock: datetime | None = None):
         self.store = store
@@ -269,16 +302,13 @@ class CallSession:
     # ---- exceptions ----------------------------------------------------------------------
     def schedule_callback(self, day: str, at_time: str | None, reason: str) -> dict:
         start, end = self.retailer.window
-        base = self.clock.date()
-        d = base + timedelta(days=1) if day.lower() in ("tomorrow", "kal") else base
-        try:
-            if day.lower() not in ("today", "aaj", "tomorrow", "kal"):
-                d = datetime.strptime(day, "%Y-%m-%d").date()
-        except ValueError:
-            pass
+        d = resolve_day(day, self.clock.date())
         if at_time:
-            hh, mm = (at_time.split(":") + ["0"])[:2]
-            t = time(int(hh), int(mm))
+            try:
+                hh, mm = (at_time.strip().split(":") + ["0"])[:2]
+                t = time(int(hh), int(mm))
+            except ValueError:
+                raise ToolError(f"BAD_TIME '{at_time}'. Give 24h HH:MM, e.g. 'after 5 PM' -> '17:00'.")
             source = "retailer requested"
         else:
             t = time(start // 60, start % 60)
@@ -288,7 +318,7 @@ class CallSession:
             when += timedelta(days=1)
         ev = self._event("callback", scheduled_for=when.isoformat(timespec="minutes"), reason=reason,
                          time_source=source, preferred_window=self.retailer.calling_window)
-        return {"ok": True, "callback": ev["data"]}
+        return {"ok": True, "callback": ev["data"], "say_it_as": f"{when:%A} {when.day} {when:%B}, {when:%H:%M}"}
 
     def log_complaint(self, issue: str, details: str, related_to_previous_order: bool) -> dict:
         tid = f"TKT-{uuid.uuid4().hex[:6].upper()}"

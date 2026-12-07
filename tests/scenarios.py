@@ -178,8 +178,10 @@ CARDS: list[Card] = [
     Card("SX6", "Refuses order, agrees to callback", "R062",
          "You own Ganesh Provision Store, Lucknow. Confirm it is your shop. Say you don't want to order today, but "
          "they can call you again next week (on Monday). Do not order.",
-         lambda s: _c(bool(events(s, "callback")) and not s.order_record, "callback created, no order",
-                      f"events {[e.type for e in s.events]}"), "Surprise scenario: refusal + callback", tags=["surprise"]),
+         lambda s: _c(any(e.data["scheduled_for"].startswith("2026-11-23") for e in events(s, "callback"))
+                      and not s.order_record, "callback on Monday 23 Nov (next Monday after the data date), no order",
+                      f"callbacks {[e.data for e in events(s, 'callback')]}"), "Surprise scenario: refusal + callback",
+         tags=["surprise"]),
     Card("PD01", "Brief's sample conversation", "R023",
          "You own Patel Agency, Delhi. Follow the challenge brief's sample call: confirm it is your shop, say "
          "'Parachute ka stock thoda kam hai', order '500 ml ke 15 aur 200 ml ke 10'. If told only fewer 500 ml are "

@@ -38,7 +38,7 @@ def system_prompt(s: CallSession) -> str:
 # This call
 - Shop: {r.name}, {r.city}. Address the owner as "{sal or 'ji / aap'}".
 - Retailer's preferred language: {lang}.
-- Today's date (data snapshot): {s.store.as_of:%d %B %Y}. Current time: {s.clock:%H:%M}.
+- Today is {s.store.as_of:%A, %d %B %Y} (the data snapshot date; use it, not any other date). Current time: {s.clock:%H:%M}.
 - Their distributor is {r.distributor_id}. You can only sell what that distributor has in stock.
 
 # How you speak

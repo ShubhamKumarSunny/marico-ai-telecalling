@@ -183,3 +183,16 @@ def test_interrupted_readback_blocks_confirmation(tmp_path):
         s.confirm("haan")
     s.read_back()
     assert s.confirm("haan")["ok"]
+
+
+def test_callback_day_is_worked_out_from_the_call_date(store):
+    """SX6: 'call me next week, Monday' on Friday 20 Nov 2026 is Monday 23 Nov, not a date from the real calendar."""
+    from datetime import datetime
+    s = CallSession(store, "R062", clock=datetime(2026, 11, 20, 12, 30))
+    for said in ("next week Monday", "सोमवार", "agle hafte somvar"):
+        r = run_tool(s, "schedule_callback", {"day": said, "reason": "no order today"})
+        assert r["callback"]["scheduled_for"].startswith("2026-11-23"), (said, r)
+    assert run_tool(s, "schedule_callback", {"day": "kal", "time": "17:00", "reason": "busy"})["callback"][
+        "scheduled_for"] == "2026-11-21T17:00"
+    past = run_tool(s, "schedule_callback", {"day": "2026-11-01", "reason": "x"})
+    assert past["ok"] is False and "DATE_OUT_OF_RANGE" in past["error"]

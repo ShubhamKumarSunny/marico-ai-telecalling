@@ -24,8 +24,8 @@ Three design choices matter most:
 
 Evidence:
 
-- 23 automated rule tests, all passing.
-- 21 scenario calls (every scenario in the dataset plus extras), each graded by a deterministic check of the final call state: [[TEXT_RESULT]].
+- 29 automated rule tests, all passing.
+- 25 scenario calls (all 19 dataset scenarios plus six extras), each graded by a deterministic check of the final call state: [[TEXT_RESULT]].
 - The surprise scenarios (seven cards covering all six surprise types), also run through the real audio path with synthesised retailer voices: [[LIVE_RESULT]].
 
 The whole prototype runs on free API tiers.
@@ -99,8 +99,8 @@ The model sees only tools; it never computes stock, prices or totals itself. The
 
 ### 3.4 Testing
 
-- **Rule tests (23, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, DNC, the as-of date and salutations. Four of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, and an offer ("shall I add?") is not mistaken for a claim.
-- **Scenario harness.** A language model plays the retailer from a short brief for each card. The cards are all 19 Call_Scenarios, a "refuses but agrees to a callback" card from the surprise list, and the brief's sample call. Each call is graded by a deterministic check of the final state, for example "confirmed P001 = 8 and P006 = 5 and the last two agent turns contain no Devanagari" for the language switch.
+- **Rule tests (29, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, DNC, the as-of date, callback dates, salutations, the failover pool and the demo reset. Four of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, and an offer ("shall I add?") is not mistaken for a claim.
+- **Scenario harness.** A language model plays the retailer from a short brief for each card. The cards are all 19 Call_Scenarios, a "refuses but agrees to a callback" card from the surprise list, the brief's sample call, and four everyday-talk cards ("same as last time", "aadha darjan", a price question, romanized Hinglish). Each call is graded by a deterministic check of the final state, for example "confirmed P001 = 8 and P006 = 5 and the last two agent turns contain no Devanagari" for the language switch.
 - **Voice-path regression.** The same cards are run through the real Gemini Live relay. The simulated retailer's lines are synthesised as speech (Hindi and Indian-English neural voices) and streamed as microphone audio. This tests speech recognition, turn-taking and the voice model, not only the reasoning.
 
 Results are in `docs/scenario_results.md` and `docs/scenario_results_live.md`, with full transcripts.
@@ -128,7 +128,7 @@ The workbook has deliberate traps. The agent's behaviour depends on handling the
 3. **Priority.** Score = core basket value × urgency × stock-out factor.
    - Urgency is 1.0 once days since the last order exceed the purchase frequency, scaling down to 0.6 before that.
    - The stock-out factor adds 5% for every SKU likely already out at the shop.
-4. **Timing.** Calls go out inside the retailer's preferred window, highest priority first. A callback request ("after 5") becomes a scheduled call at that time. Outside the window, the console warns that production would defer the call.
+4. **Timing.** Calls go out inside the retailer's preferred window, highest priority first. A callback request ("after 5", "next Monday") becomes a scheduled call at that time. The date is worked out in code from the call's own date, never left to the model. Outside the window, the console warns that production would defer the call.
 
 ### 4.2 What to recommend
 
@@ -148,7 +148,7 @@ suggested   = order-up-to − estimated on-hand
 
 The agent opens by anchoring on last time ("पिछली बार 12 लिए थे, इस बार कितने भेज दूँ?"). It offers the suggested quantity, with a short reason, only when the retailer asks for advice. Retailers trust their own numbers more than a machine's, and the anchor gets a faster answer.
 
-### 4.4 When to cross-sell
+### 4.4 When to cross-sell and upsell
 
 One cross-sell per call, only after the core items are settled. It is skipped if the retailer is in a hurry, irritated or complaining.
 
@@ -160,6 +160,8 @@ Candidates are scored from four signals:
 4. **Distributor stock.** The SKU must be in stock to qualify.
 
 The pitch is concrete: what similar shops stock and the rupee margin per unit. The suggested trial quantity is half of what peers usually take, between 2 and 6 units. A "no" is accepted at once.
+
+The upsell is part of the core basket. Each quantity is sized to cover the next order cycle, not just to repeat the last order. Where history supports it, the pitch is the 200 ml → 500 ml trade-up.
 
 For the 97 callable retailers today, the planner produces a validated cross-sell for every one. The sources are 42 peer patterns, 39 validated or adjusted labels, and 16 preferred-brand gaps. The cross-sells total ₹57,520 at trial quantities.
 
