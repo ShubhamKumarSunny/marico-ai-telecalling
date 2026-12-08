@@ -1,7 +1,7 @@
 # AI Sales Agent for General Trade telecalling
 
 A voice agent that phones a kirana retailer, confirms who it is speaking to, recommends a replenishment order from
-the retailer's purchase history, checks the mapped distributor's stock, upsells once when the retailer under-orders, makes one cross-sell, reads the order back,
+the retailer's purchase history, checks the mapped distributor's stock, upsells once when the retailer under-orders, makes one cross-sell (never more than two suggestions a call), reads the order back,
 takes an explicit "yes" and writes a structured order record for the distributor's order system. It remembers
 earlier calls with the same shop (an order already placed, an open complaint, the callback time asked for). It opens in the
 retailer's own language (all ten in the data: Hindi, Tamil, Marathi, Telugu, Gujarati, Kannada, Malayalam, Bengali,
@@ -66,7 +66,7 @@ The language model talks and decides what to do next. Every fact and every commi
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q                  # 53 deterministic tests of the rules above
+.venv/bin/python -m pytest -q                  # 60 deterministic tests of the rules above
 .venv/bin/python run_scenarios.py              # all scenario cards end-to-end with a simulated retailer
 .venv/bin/python run_scenarios.py --surprise   # the live-demo surprises (out-of-stock, quantity change, language switch, complaint, boxes, correction, refusal)
 ```

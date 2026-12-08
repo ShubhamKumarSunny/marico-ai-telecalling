@@ -188,6 +188,7 @@ class CallSession:
         self.order_status = "none"          # none | draft | awaiting_confirmation | confirmed | abandoned
         self.order_record: dict | None = None
         self.upsell: dict | None = None      # the one quantity upsell this call may make (code decides when)
+        self.cross_sell_cued = False         # the one cross-sell: cued by code when the first item is in
         self.changes: list[dict] = []
         self.events: list[Event] = []
         self.transcript: list[dict] = []
@@ -320,7 +321,29 @@ class CallSession:
             self._event("upsell_accepted", sku_id=sku_id, asked=self.upsell["asked"], ordered=units)
         elif (hint := self._upsell_hint(sku_id, units)):
             res["upsell"] = hint
+        if "upsell" not in res and (cue := self._cross_sell_cue(sku_id)):    # never two pitches in one turn
+            res["cross_sell"] = cue
         return res
+
+    def _cross_sell_cue(self, sku_id: str) -> dict | None:
+        """The one cross-sell, cued once, when an item is first in the order. Left to pick the moment itself, the voice
+        model asked a bare "anything else?", heard "bas", and the cross-sell never came."""
+        x = self.brief.cross_sell
+        if self.cross_sell_cued or x is None:
+            return None
+        self.cross_sell_cued = True
+        if x.sku_id == sku_id or x.sku_id in self.lines:      # they asked for it themselves
+            return None
+        name = f"{x.product} {x.pack_size}"
+        return {"product": name, "trial_qty": x.suggested_qty, "margin_per_piece_inr": x.margin_per_unit,
+                "facts": x.pitch_hint,
+                "instruction": (f"In this same turn, after saying the item is added, ask whether they need anything "
+                                f"else and suggest {name} once, in one short sentence with one fact from facts and a "
+                                f"trial of {x.suggested_qty} (e.g. 'और कुछ चाहिए? वैसे आपके जैसी कई दुकानें {name} "
+                                f"रखती हैं, एक piece पर {x.margin_per_unit} रुपये margin है - {x.suggested_qty} pieces "
+                                "ट्राई करेंगे?', in the language of the call). Skip it if they have said they want only "
+                                "what they named, or are in a hurry, irritated or complaining. A no is final: then go to "
+                                "the read-back.")}
 
     def _upsell_hint(self, sku_id: str, units: int) -> dict | None:
         """One quantity upsell per call, decided in code: the retailer asked for well under what their own sales need

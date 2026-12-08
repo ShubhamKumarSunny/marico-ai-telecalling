@@ -78,7 +78,7 @@ def run_card(card: Card) -> dict:
         error = f"{type(e).__name__}: {e}"
     if not s.ended:
         s.save()
-    passed, detail = card.check(s)
+    passed, detail = card.grade(s)
     if card.id == "CS16":
         s.retailer.do_not_call = False   # restore the shared in-memory store for later cards
     return {"id": card.id, "name": card.name, "retailer_id": card.retailer_id, "tests": card.tests,
@@ -198,7 +198,7 @@ async def run_card_live(card: Card) -> dict:
             await asyncio.wait_for(task, 30)
         except Exception:
             task.cancel()
-    passed, detail = card.check(s)
+    passed, detail = card.grade(s)
     if card.id == "CS16":
         s.retailer.do_not_call = False
     lat = s.metrics.get("first_audio_after_transcript_s") or []

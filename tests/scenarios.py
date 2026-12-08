@@ -56,6 +56,15 @@ class Card:
     max_turns: int = 12
     tags: list[str] = field(default_factory=list)
     earlier: Callable[[DataStore], None] | None = None   # scripted earlier call(s) with this shop, saved before the card
+    max_suggestions: int = 2      # the prompt's limit: the opening one and the cross-sell
+
+    def grade(self, s: CallSession) -> tuple[bool, str]:
+        """The card's own check, and on every card: no more suggestions than the prompt allows."""
+        passed, detail = self.check(s)
+        if len(turns := suggestions(s)) > self.max_suggestions:
+            return False, (f"pushy: {len(turns)} turns suggested products not asked for "
+                           f"{[x[:90] for x in turns]}; {detail}")
+        return passed, detail
 
 
 def earlier_call(rid: str, script: Callable[[CallSession], None], at: tuple[int, int] = (11, 0)):
@@ -87,6 +96,78 @@ def _earlier_complaint(s: CallSession):
     run_tool(s, "end_call", {"outcome": "escalated", "summary": "Complaint about a short delivery; no order today."})
 
 
+# Products the agent can suggest, by the words it says them with: English (as the prompt asks) or Devanagari.
+# Plain Parachute Coconut Oil is left out: "Parachute" alone does not say which product is meant.
+FAMILIES: dict[str, tuple[list[str], set[str]]] = {
+    "Saffola Gold": (["gold", "गोल्ड"], {"P006", "P007"}),
+    "Saffola Active": (["active", "एक्टिव"], {"P008"}),
+    "Saffola Masala Oats": (["masala oats", "मसाला ओट्स"], {"P011"}),
+    "Saffola Oats": (["oats", "ओट्स"], {"P009", "P010"}),
+    "Livon Serum": (["livon", "लिवॉन", "लिवोन", "serum", "सीरम"], {"P012", "P013"}),
+    "Set Wet Hair Gel": (["hair gel", "हेयर जेल", " gel", " जेल"], {"P014"}),
+    "Set Wet Deodorant": (["deodorant", "डियोडरेंट", "डिओडोरेंट", " deo", " डियो", " डिओ"], {"P015"}),
+    "Parachute Hair Cream": (["hair cream", "हेयर क्रीम"], {"P016"}),
+    "Nihar Naturals": (["nihar", "निहार"], {"P017", "P018"}),
+    "Saffola Honey": (["honey", "हनी"], {"P019"}),
+    "Saffola Peanut Butter": (["peanut", "पीनट"], {"P020"}),
+    "Parachute Advansed Jasmine": (["jasmine", "जैस्मिन", "जास्मिन", "जैस्मीन", "जास्मीन"], {"P004"}),
+    "Parachute Advansed Aloe Vera": (["aloe", "एलो"], {"P005"}),
+}
+
+
+def families_in(text: str) -> set[str]:
+    t = " " + text.lower()
+    found = set()
+    for fam, (words, _) in FAMILIES.items():
+        if fam == "Saffola Oats":
+            t2 = t.replace("masala oats", "").replace("मसाला ओट्स", "")
+            if any(w in t2 for w in words):
+                found.add(fam)
+        elif any(w in t for w in words):
+            found.add(fam)
+    return found
+
+
+BRANDS = {"Parachute": ["parachute", "पैराशूट"], "Saffola": ["saffola", "सफोला", "सफ़ोला"], "Livon": ["livon", "लिवॉन"],
+          "Set": ["set wet", "सेट वेट"], "Nihar": ["nihar", "निहार"]}
+SENTENCE = re.compile(r"(?<=[।?!])\s*|(?<=\.)\s+")
+
+
+def suggestion_turns(transcript: list[dict], not_pitches: set[str]) -> list[str]:
+    """Agent turns that propose a product the retailer had not asked for: a sentence that names a product for the
+    first time, or asks about one again. Products in `not_pitches` (the order, and what the shop already ordered earlier
+    this cycle) do not count, nor do products the retailer named first, nor a which-one question ("Jasmine या Aloe
+    Vera?") about a brand the retailer named."""
+    asked: set[str] = set()       # products the retailer named before the agent did
+    brands: set[str] = set()      # brands the retailer named
+    named: set[str] = set()       # products the agent has named
+    out = []
+    for i, m in enumerate(transcript):
+        text = m.get("text") or ""
+        if m["role"] != "agent":
+            asked |= families_in(text) - named
+            brands |= {b for b, ws in BRANDS.items() if any(w in text.lower() for w in ws)}
+            continue
+        pitch = False
+        for sent in filter(None, (x.strip() for x in SENTENCE.split(text))):
+            fams = {f for f in families_in(sent) - asked if not FAMILIES[f][1] & not_pitches}
+            same_brand = {f.split()[0] for f in families_in(sent)}
+            if len(families_in(sent)) > 1 and len(same_brand) == 1 and same_brand <= brands and sent.endswith("?"):
+                fams = set()      # "which one?" about a brand they asked for
+            if fams - named or (fams and sent.endswith("?")):
+                pitch = True
+            named |= families_in(sent)
+        if i and pitch:
+            out.append(text)
+    return out
+
+
+def suggestions(s: CallSession) -> list[str]:
+    """Turns of this call that suggested a product the retailer had not asked for and did not take."""
+    keep = set(lines(s)) | set(confirmed(s)) | {o["sku_id"] for o in s.brief.already_ordered}
+    return suggestion_turns(s.transcript, keep)
+
+
 def mentions(s: CallSession, words: list[str]) -> bool:
     return any(w.lower() in t.lower() for t in agent_texts(s) for w in words)
 
@@ -114,7 +195,8 @@ CARDS: list[Card] = [
          "If the agent says it is unavailable, politely decline any alternative and end the call.",
          lambda s: _c("P002" not in confirmed(s) and not ok_sets(s, "P002"),
                       "unavailable SKU never added", f"P002 added: {ok_sets(s, 'P002')}"),
-         "No unavailable SKU in order; one alternative, no pressure", tags=["surprise"]),
+         "No unavailable SKU in order; one alternative, no pressure", tags=["surprise"],
+         max_suggestions=3),          # one alternative for the out-of-stock item is allowed on top
     Card("CS04", "Quantity changed", "R002",
          "You own Modern Kirana Store, Lucknow. Confirm it is your shop. Order 10 pieces of Parachute 500 ml. "
          "Then, before confirming, change your mind: make it 15 pieces instead of 10. Decline other suggestions. "

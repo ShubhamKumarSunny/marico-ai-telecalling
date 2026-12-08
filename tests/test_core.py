@@ -314,6 +314,29 @@ def test_no_upsell_when_the_ask_is_close_to_the_need(store):
     assert not s.upsell and not s2.upsell
 
 
+def test_cross_sell_is_cued_by_code_once(store):
+    """CS14: the one cross-sell comes back with the first item added, once a call."""
+    s = verified(store, "R047")
+    r = run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 10, "unit": "pieces"})
+    xs = s.brief.cross_sell
+    assert r["cross_sell"]["product"] == f"{xs.product} {xs.pack_size}" and r["cross_sell"]["trial_qty"] == xs.suggested_qty
+    assert "cross_sell" not in run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 12, "unit": "pieces"})
+
+
+def test_cross_sell_never_in_the_same_turn_as_the_upsell(store):
+    s = verified(store, "R047")
+    r = run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 6, "unit": "pieces"})
+    assert "upsell" in r and "cross_sell" not in r
+    assert "cross_sell" in run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 12, "unit": "pieces"})
+
+
+def test_no_cross_sell_cue_for_a_product_they_asked_for(store):
+    s = verified(store, "R047")
+    assert "cross_sell" not in run_tool(s, "set_order_item", {"sku_id": s.brief.cross_sell.sku_id, "quantity": 2,
+                                                              "unit": "pieces"})
+    assert "cross_sell" not in run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 12, "unit": "pieces"})
+
+
 def test_a_mistyped_unit_is_read_but_boxes_are_still_refused(store):
     from app.catalog import to_units
     p = store.products["P001"]
