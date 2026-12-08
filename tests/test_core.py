@@ -293,3 +293,23 @@ def test_each_answer_after_the_read_back_is_judged_on_its_own(store):
     s.hear("हाँ, ठीक है, पक्का कर दीजिए। ")
     assert run_tool(s, "confirm_order", {"retailer_words": "haan"})["ok"]
     assert s.order_record["confirmation_evidence"]["retailer_words"] == "हाँ, ठीक है, पक्का कर दीजिए।"
+
+
+def test_upsell_is_decided_in_code_and_offered_once(store):
+    """R047 sells ~16 Parachute 500 ml a month; the brief suggests 12. Asking for 6 earns one suggestion, never two."""
+    s = verified(store, "R047")
+    r = run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 6, "unit": "pieces"})
+    assert r["upsell"]["suggest_qty"] == 12 and "16 a month" in r["upsell"]["why"]
+    assert [e.type for e in s.events if "upsell" in e.type] == ["upsell_offered"]
+    assert "upsell" not in run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 6, "unit": "pieces"})
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 12, "unit": "pieces"})
+    assert [e.type for e in s.events if "upsell" in e.type] == ["upsell_offered", "upsell_accepted"]
+
+
+def test_no_upsell_when_the_ask_is_close_to_the_need(store):
+    s = verified(store, "R047")
+    assert "upsell" not in run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 10, "unit": "pieces"})
+    s2 = verified(store, "R039")       # asks 8 where the brief suggests 7: they already cover their need
+    assert "upsell" not in run_tool(s2, "set_order_item", {"sku_id": "P001", "quantity": 8, "unit": "pieces"})
+    assert not s.upsell and not s2.upsell
+

@@ -36,6 +36,7 @@ Speak naturally; the lines below are examples, not a script. After each call, sh
 - **Ask for a human, any retailer.** "मुझे आपके sales वाले से बात करनी है". An escalation is recorded and the call ends politely.
 - **Discount, R003.** "थोड़ा discount दो तो लूँगा". The agent cannot approve it, logs the request, and continues at the billing price.
 - **Regional language, R010 Patel Provisions, Chennai (15:30).** The agent opens in Tamil. Answer in Hindi ("हाँ जी, Patel Provisions ही है") and it carries on in Hindi; a Tamil speaker can stay in Tamil. Order "Saffola Gold 5 litre के तीन".
+- **Upsell, R047 Royal General Store, Mumbai (15:30).** "Parachute 500 ml के 6 भेज दो". The shop sells about 16 a month, so the agent suggests 12 once, with that reason. Say yes (the Events tab shows `upsell accepted`) or no (it keeps 6 and does not ask again).
 - **A "thank you" is not a yes.** After the read-back, say only "धन्यवाद". The agent asks again whether to confirm; the `confirm_order` chip under that turn shows NOT_A_CLEAR_YES.
 
 ## Talking points while it runs

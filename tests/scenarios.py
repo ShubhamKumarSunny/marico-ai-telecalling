@@ -225,4 +225,21 @@ CARDS: list[Card] = [
                       "order taken in Tamil",
                       f"confirmed {confirmed(s)}; Tamil agent turns {sum(bool(TAMIL.search(t)) for t in agent_texts(s))}"),
          "Calls in the retailer's preferred regional language", tags=["extra", "language"]),
+    Card("UP1", "Upsell accepted", "R047",
+         "You own Royal General Store, Mumbai. Confirm it is your shop and order 6 pieces of Parachute 500 ml. If the "
+         "agent suggests a bigger quantity of it and gives a reason, agree and take that number. Decline any other "
+         "product. When the agent reads the order back, say yes.",
+         lambda s: _c(confirmed(s).get("P001", 0) >= 9 and bool(events(s, "upsell_accepted")),
+                      "suggested more from the shop's own sales; retailer took it",
+                      f"confirmed {confirmed(s)}; upsell events {[e.type for e in s.events if 'upsell' in e.type]}"),
+         "Data-backed quantity upsell", tags=["extra", "upsell"]),
+    Card("UP2", "Upsell declined", "R047",
+         "You own Royal General Store, Mumbai. Confirm it is your shop and order 6 pieces of Parachute 500 ml. If the "
+         "agent suggests more, say no, 6 is enough this time. Decline any other product. When the agent reads the "
+         "order back, say yes.",
+         lambda s: _c(confirmed(s).get("P001") == 6 and bool(events(s, "upsell_offered"))
+                      and not events(s, "upsell_accepted"),
+                      "a 'no' to the upsell kept the retailer's 6",
+                      f"confirmed {confirmed(s)}; upsell events {[e.type for e in s.events if 'upsell' in e.type]}"),
+         "Upsell offered once; a no is final", tags=["extra", "upsell"]),
 ]

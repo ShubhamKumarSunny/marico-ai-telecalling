@@ -151,7 +151,7 @@ function renderEvents() {
   const c = S.call;
   if (!c || !c.events.length) { $("#tab-events").innerHTML = `<div class="empty-hint">Callbacks, complaints, escalations and notes appear here.</div>`; $("#events-badge").classList.add("hidden"); return; }
   $("#events-badge").textContent = c.events.length; $("#events-badge").classList.remove("hidden");
-  const cls = { callback: "info", complaint: "bad", escalation: "warn", do_not_call: "bad", note: "", wrong_person: "bad" };
+  const cls = { callback: "info", complaint: "bad", escalation: "warn", do_not_call: "bad", note: "", wrong_person: "bad", upsell_offered: "info", upsell_accepted: "ok" };
   $("#tab-events").innerHTML = `<h3>Recorded in this call</h3>` + c.events.map((e) => `<div class="card"><div class="h">
       <span class="pill ${cls[e.type] || ""}">${e.type.replace(/_/g, " ")}</span><span class="muted small">${e.at.slice(11, 16)}</span></div>
       <div class="b">${Object.entries(e.data).map(([k, v]) => `<b>${esc(k.replace(/_/g, " "))}:</b> ${esc(v)}`).join("<br>")}</div></div>`).join("") +

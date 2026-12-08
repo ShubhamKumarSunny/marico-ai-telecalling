@@ -156,6 +156,12 @@ def is_clear_yes(words: str) -> bool:
     return not any(_negation(t) for t in toks) or _matches(toks[0], _AFFIRM)
 
 
+# Quantity upsell: suggest the cycle-based quantity only when the retailer asks for under 75% of it, and at least
+# 2 units less. At most once per call; a "no" is final.
+UPSELL_BELOW = 0.75
+UPSELL_MIN_GAP = 2
+
+
 class CallSession:
     def __init__(self, store: DataStore, retailer_id: str, mode: str = "text", clock: datetime | None = None):
         self.store = store
@@ -179,6 +185,7 @@ class CallSession:
         self._agent_spoke = False
         self.order_status = "none"          # none | draft | awaiting_confirmation | confirmed | abandoned
         self.order_record: dict | None = None
+        self.upsell: dict | None = None      # the one quantity upsell this call may make (code decides when)
         self.changes: list[dict] = []
         self.events: list[Event] = []
         self.transcript: list[dict] = []
@@ -288,10 +295,38 @@ class CallSession:
         self.order_status = "draft"
         self.changes.append({"at": self._now(), "action": "update" if prev else "add", "sku_id": sku_id,
                              "from": prev.quantity_units if prev else None, "to": units})
-        return {"ok": True, "line": asdict(self.lines[sku_id]), "cart": self.cart(),
-                "remaining_stock_after_order": st.available - units,
-                "next": "When the retailer has no more items, call read_back_order and read back what it returns. "
-                        "An order read back from memory cannot be confirmed."}
+        res = {"ok": True, "line": asdict(self.lines[sku_id]), "cart": self.cart(),
+               "remaining_stock_after_order": st.available - units,
+               "next": "When the retailer has no more items, call read_back_order and read back what it returns. "
+                       "An order read back from memory cannot be confirmed."}
+        if self.upsell and self.upsell["sku_id"] == sku_id and units >= self.upsell["suggested"] \
+                and not self.upsell.get("accepted"):
+            self.upsell["accepted"] = True
+            self._event("upsell_accepted", sku_id=sku_id, asked=self.upsell["asked"], ordered=units)
+        elif (hint := self._upsell_hint(sku_id, units)):
+            res["upsell"] = hint
+        return res
+
+    def _upsell_hint(self, sku_id: str, units: int) -> dict | None:
+        """One quantity upsell per call, decided in code: the retailer asked for well under what their own sales need
+        until the next order (the brief's suggested quantity, already capped at distributor stock)."""
+        if self.upsell is not None:
+            return None
+        rec = next((x for x in self.brief.core + self.brief.also_due if x.sku_id == sku_id), None)
+        if rec is None or units >= UPSELL_BELOW * rec.suggested_qty or rec.suggested_qty - units < UPSELL_MIN_GAP:
+            return None
+        self.upsell = {"sku_id": sku_id, "asked": units, "suggested": rec.suggested_qty}
+        self._event("upsell_offered", sku_id=sku_id, asked=units, suggested=rec.suggested_qty)
+        cycle = self.retailer.purchase_frequency_days
+        return {"suggest_qty": rec.suggested_qty,
+                "why": (f"the shop sells about {rec.avg_monthly_qty} a month and has about {rec.est_on_hand:.0f} left; "
+                        f"{units} would run out before the next order in about {cycle} days"),
+                "instruction": (f"{units} is added. Once, in one short sentence, suggest taking {rec.suggested_qty} "
+                                f"instead, with the shop's own numbers (e.g. 'आपके यहाँ महीने में करीब "
+                                f"{rec.avg_monthly_qty} बिकते हैं, {units} अगले order से पहले खत्म हो जाएँगे - "
+                                f"{rec.suggested_qty} कर दूँ?', in the language of the call). If they say no, keep "
+                                "their number and move on without asking again; if yes, call set_order_item with the "
+                                "new total.")}
 
     def remove_item(self, sku_id: str) -> dict:
         self._require_verified()
