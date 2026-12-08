@@ -59,7 +59,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
     },
     {
         "name": "confirm_order",
-        "description": "Finalise the order ONLY after you read back the latest order and the retailer clearly said yes.",
+        "description": "Finalise the order ONLY after you read back the latest order, asked, and the retailer then "
+                       "clearly said yes. Never in the same turn as the read-back: wait for their answer. Code checks "
+                       "the retailer's own words since the read-back.",
         "parameters": {"type": "object", "properties": {
             "retailer_words": {"type": "string", "description": "The retailer's exact confirmation words."}},
             "required": ["retailer_words"]},

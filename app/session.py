@@ -104,8 +104,8 @@ def resolve_day(day: str, today) -> "datetime.date":
 
 
 
-# An order is confirmed only on a clear yes. The model passes the retailer's words; a "thank you" or a "no" after
-# the read-back is not a yes (seen in a Tamil test call: "நன்றி" was taken as confirmation).
+# An order is confirmed only on a clear yes, judged on the retailer's own words since the read-back. A "thank you"
+# or a "no" after the read-back is not a yes (seen in a Tamil test call: "நன்றி" was taken as confirmation).
 _YES = {
     # Hindi / Hinglish
     "हाँ", "हां", "हाँजी", "हांजी", "जी", "ठीक", "सही", "पक्का", "पक्की", "बिल्कुल", "बिलकुल", "चलेगा", "कन्फर्म",
@@ -161,6 +161,7 @@ class CallSession:
         self.lines: dict[str, OrderLine] = {}
         self.version = 0
         self.readback_version = -1
+        self.heard_since_readback = ""   # the retailer's own words since the latest read-back (code judges the yes)
         self.order_status = "none"          # none | draft | awaiting_confirmation | confirmed | abandoned
         self.order_record: dict | None = None
         self.changes: list[dict] = []
@@ -291,10 +292,16 @@ class CallSession:
             raise ToolError("EMPTY_ORDER: nothing to read back.")
         self.readback_version = self.version
         self.order_status = "awaiting_confirmation"
+        self.heard_since_readback = ""
         c = self.cart()
         return {**c, "instruction": "Read EVERY line (product, pack size, quantity) and the total value to the "
                 "retailer, then ask for an explicit yes. If they change anything, update the cart and read the "
                 "whole order back again."}
+
+    def hear(self, text: str):
+        """What the retailer said, as it arrives (speech transcription or a typed line). confirm() judges the yes
+        on these words, never on the model's account of them."""
+        self.heard_since_readback += text
 
     def note_guard(self, reason: str):
         """Audit trail for a deterministic check that overrode what the model said."""
@@ -316,10 +323,20 @@ class CallSession:
         if self.readback_version != self.version:
             raise ToolError("READ_BACK_REQUIRED: the order changed after the last read-back (or was never read "
                             "back). Call read_back_order, read the full order, and get a fresh explicit yes.")
-        if not is_clear_yes(retailer_words):
-            self.note_guard(f"not a clear yes: {retailer_words}")
-            raise ToolError(f"NOT_A_CLEAR_YES: '{retailer_words}' is not an explicit yes to the read-back. Ask once "
-                            "more whether to confirm this order, and call confirm_order only with their yes.")
+        heard = " ".join(self.heard_since_readback.split())
+        if not heard:
+            # Seen in a voice test: the model read back, asked "Shall I confirm?" and confirmed in the same breath,
+            # passing its own question as the retailer's words.
+            self.note_guard(f"confirm_order before the retailer answered the read-back (model said: {retailer_words})")
+            raise ToolError("NO_ANSWER_YET: the retailer has said nothing since you read the order back. Ask whether "
+                            "to confirm this order, stop, and wait for their answer; call confirm_order only after "
+                            "they say yes.")
+        if not is_clear_yes(heard):
+            self.heard_since_readback = ""      # the next answer is judged on its own
+            self.note_guard(f"not a clear yes: {heard}")
+            raise ToolError(f"NOT_A_CLEAR_YES: the retailer said '{heard}', which is not an explicit yes to the "
+                            "read-back. Ask once more whether to confirm this order, and call confirm_order only "
+                            "with their yes.")
         # final re-validation against stock, in case of a concurrent change to the snapshot
         for l in self.lines.values():
             if l.quantity_units > self.store.stock_for(self.retailer.retailer_id, l.sku_id).available:
@@ -340,7 +357,7 @@ class CallSession:
             "order_value_inr": sum(l.line_value_inr for l in self.lines.values()),
             "pricing_basis": "Distributor_Billing_Price_INR",
             "confirmation_status": "CONFIRMED",
-            "confirmation_evidence": {"retailer_words": retailer_words, "read_back_version": self.readback_version,
+            "confirmation_evidence": {"retailer_words": heard, "read_back_version": self.readback_version,
                                       "confirmed_at": self._now()},
             "validation": {"stock_checked_at_distributor": self.retailer.distributor_id,
                            "stock_snapshot_date": self.store.as_of.isoformat(), "all_lines_within_stock": True},

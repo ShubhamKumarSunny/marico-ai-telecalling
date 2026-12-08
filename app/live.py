@@ -158,6 +158,7 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
                     return
                 if d.get("type") == "text" and d.get("text", "").strip():
                     turn["retailer"] += d["text"].strip() + " "
+                    s.hear(d["text"].strip() + " ")
                     turn["heard_at"] = time.time()
                     await session.send_realtime_input(text=d["text"].strip())
 
@@ -196,6 +197,7 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
                               bool(sc.model_turn), sc.interrupted, sc.generation_complete, sc.turn_complete)
                 if sc.input_transcription and sc.input_transcription.text:
                     turn["retailer"] += sc.input_transcription.text
+                    s.hear(sc.input_transcription.text)
                     turn["heard_at"] = time.time()
                     await send({"type": "transcript", "role": "retailer", "delta": sc.input_transcription.text})
                 if sc.model_turn:

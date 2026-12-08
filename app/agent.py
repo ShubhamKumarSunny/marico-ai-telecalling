@@ -349,6 +349,7 @@ class TextAgent:
     def reply(self, retailer_text: str) -> dict:
         t0 = time.time()
         self.s.log("retailer", retailer_text)
+        self.s.hear(retailer_text + " ")
         self.contents.append(types.Content(role="user", parts=[types.Part(text=retailer_text)]))
         spoken: list[str] = []
         turn_tools: list[dict] = []

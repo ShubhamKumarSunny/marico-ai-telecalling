@@ -38,11 +38,17 @@ def test_dnc_retailers_never_queued(store):
     assert sum(e.action == "call" for e in q.values()) == 97
 
 
+def confirm_with(s, words):
+    """The retailer answers the read-back with `words`; then the model calls confirm_order."""
+    s.hear(words + " ")
+    return run_tool(s, "confirm_order", {"retailer_words": words})
+
+
 def test_cs01_happy_path_structured_order(store):
     s = verified(store)
     assert "error" not in run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 15, "unit": "pieces"})
     assert "error" not in run_tool(s, "read_back_order", {})
-    res = run_tool(s, "confirm_order", {"retailer_words": "haan confirm kar dijiye"})
+    res = confirm_with(s, "haan confirm kar dijiye")
     assert res["ok"]
     rec = s.order_record
     assert rec["retailer_id"] == R and rec["distributor_id"] == "D001"
@@ -65,7 +71,7 @@ def test_cs04_quantity_change_keeps_latest_only(store):
     run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 10, "unit": "pieces"})
     run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 15, "unit": "pieces"})
     run_tool(s, "read_back_order", {})
-    run_tool(s, "confirm_order", {"retailer_words": "haan"})
+    confirm_with(s, "haan")
     assert s.order_record["lines"][0]["quantity_units"] == 15
     assert [c["to"] for c in s.order_record["change_log"]] == [10, 15]
 
@@ -119,7 +125,7 @@ def test_cs17_confirm_requires_readback_of_latest_version(store):
     run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 10, "unit": "pieces"})   # correction
     assert "READ_BACK_REQUIRED" in run_tool(s, "confirm_order", {"retailer_words": "haan"})["error"]
     run_tool(s, "read_back_order", {})
-    assert run_tool(s, "confirm_order", {"retailer_words": "haan sahi hai"})["ok"]
+    assert confirm_with(s, "haan sahi hai")["ok"]
     assert s.order_record["lines"][0]["quantity_units"] == 10
 
 
@@ -182,6 +188,7 @@ def test_interrupted_readback_blocks_confirmation(tmp_path):
     with pytest.raises(session_mod.ToolError, match="READ_BACK_REQUIRED"):
         s.confirm("haan")
     s.read_back()
+    s.hear("haan ")
     assert s.confirm("haan")["ok"]
 
 
@@ -214,7 +221,7 @@ def test_record_times_run_on_the_call_date(store):
     run_tool(s, "verify_identity", {"is_correct_person": True})
     run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 5, "unit": "pieces"})
     run_tool(s, "read_back_order", {})
-    assert run_tool(s, "confirm_order", {"retailer_words": "haan confirm"})["ok"]
+    assert confirm_with(s, "haan confirm")["ok"]
     o = s.order_record
     assert o["order_date"] == "2026-11-20"
     assert o["confirmation_evidence"]["confirmed_at"].startswith("2026-11-20T12:3")
@@ -237,9 +244,9 @@ def test_confirmation_needs_a_clear_yes(store):
     run_tool(s, "verify_identity", {"is_correct_person": True})
     run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 5, "unit": "pieces"})
     run_tool(s, "read_back_order", {})
-    r = run_tool(s, "confirm_order", {"retailer_words": "நன்றி"})
+    r = confirm_with(s, "நன்றி")
     assert r["ok"] is False and "NOT_A_CLEAR_YES" in r["error"] and s.order_status != "confirmed"
-    assert run_tool(s, "confirm_order", {"retailer_words": "ஆமாம், சரி"})["ok"]
+    assert confirm_with(s, "ஆமாம், சரி")["ok"]
 
 
 def test_call_opens_in_the_retailers_language(store):
@@ -251,3 +258,19 @@ def test_call_opens_in_the_retailers_language(store):
     tamil = CallSession(store, "R010")                       # Patel Provisions, Chennai
     assert opening_line(tamil).startswith("வணக்கம்") and "Patel Provisions" in opening_line(tamil)
     assert "Speak Tamil" in system_prompt(tamil) and "switch to that" in system_prompt(tamil)
+
+
+def test_confirm_judges_the_retailers_words_not_the_models(store):
+    """CS05 voice run: the model read back, asked "Shall I confirm this order?" and confirmed in the same breath,
+    passing its own question as the retailer's words. Code judges what the retailer said after the read-back."""
+    s = verified(store)
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 8, "unit": "pieces"})
+    s.hear("ठीक है, बस इतना ही। ")                  # said before the read-back: not an answer to it
+    run_tool(s, "read_back_order", {})
+    r = run_tool(s, "confirm_order", {"retailer_words": "Shall I confirm this order?"})
+    assert r["ok"] is False and "NO_ANSWER_YET" in r["error"] and s.order_status != "confirmed"
+    s.hear("नहीं रुको, ")
+    assert "NOT_A_CLEAR_YES" in run_tool(s, "confirm_order", {"retailer_words": "haan"})["error"]
+    s.hear("हाँ जी, confirm कर दो। ")                # a fresh answer is judged on its own
+    assert run_tool(s, "confirm_order", {"retailer_words": "yes"})["ok"]
+    assert s.order_record["confirmation_evidence"]["retailer_words"] == "हाँ जी, confirm कर दो।"

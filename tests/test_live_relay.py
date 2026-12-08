@@ -203,3 +203,39 @@ def test_tool_called_mid_sentence_is_not_held(monkeypatch):
     ])
     assert _audio_after_tools(ws) == 1
     assert "Goodbye" in s.transcript[-1]["text"]
+
+
+def _tool_errors(s, name):
+    return [t["result"].get("error", "") for m in s.transcript for t in m.get("tools", []) if t["tool"] == name]
+
+
+def test_confirm_in_the_same_breath_as_the_read_back_is_refused(monkeypatch):
+    """CS05 voice run: read-back, "Shall I confirm?", confirm_order, all before the retailer said a word."""
+    s = CallSession(get_store(), "R039")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 8, "unit": "pieces"})
+    run_relay(monkeypatch, s, [
+        heard("हाँ, बस इतना ही।"),
+        tool("read_back_order"),
+        said("Parachute 500 ml के 8 पीस. Shall I confirm this order? "),
+        tool("confirm_order", retailer_words="Shall I confirm this order?"),
+        said("Your order has been confirmed.", done=True),
+    ])
+    assert s.order_status != "confirmed"
+    assert any("NO_ANSWER_YET" in e for e in _tool_errors(s, "confirm_order"))
+
+
+def test_confirm_after_the_retailers_yes_goes_through(monkeypatch):
+    s = CallSession(get_store(), "R039")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 8, "unit": "pieces"})
+    run_relay(monkeypatch, s, [
+        heard("हाँ, बस इतना ही।"),
+        tool("read_back_order"),
+        said("Parachute 500 ml के 8 पीस, कुल 1,376 रुपये। Confirm कर दूँ?", done=True),
+        heard("हाँ जी, confirm कर दो।"),
+        tool("confirm_order", retailer_words="haan"),
+        said("आपका ऑर्डर confirm हो गया।", done=True),
+    ])
+    assert s.order_status == "confirmed"
+    assert s.order_record["confirmation_evidence"]["retailer_words"] == "हाँ जी, confirm कर दो।"
