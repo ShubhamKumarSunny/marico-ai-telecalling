@@ -313,3 +313,11 @@ def test_no_upsell_when_the_ask_is_close_to_the_need(store):
     assert "upsell" not in run_tool(s2, "set_order_item", {"sku_id": "P001", "quantity": 8, "unit": "pieces"})
     assert not s.upsell and not s2.upsell
 
+
+def test_a_mistyped_unit_is_read_but_boxes_are_still_refused(store):
+    from app.catalog import to_units
+    p = store.products["P001"]
+    assert to_units(p, 5, "paacks").units == 5 and to_units(p, 5, "bottless").units == 5
+    assert not to_units(p, 5, "boxx").ok and "UNIT_CONVERSION_UNKNOWN" in to_units(p, 5, "boxx").error
+    assert not to_units(p, 5, "crates").ok and not to_units(p, 5, "xyz").ok
+

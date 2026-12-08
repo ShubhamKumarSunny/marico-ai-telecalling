@@ -173,9 +173,20 @@ class QtyResult:
     error: str = ""
 
 
+_KNOWN_UNITS = PIECE_UNITS | DOZEN_UNITS | NO_CONVERSION_UNITS | set(VOLUME_UNITS) | set(WEIGHT_UNITS)
+
+
+def _respell(u: str) -> str:
+    """A unit word the model mistyped with a doubled letter ("paacks", seen in a voice test) -> the known word."""
+    if u in _KNOWN_UNITS or not u.isascii():
+        return u
+    squash = lambda w: re.sub(r"(.)\1+", r"\1", w)
+    return next((k for k in _KNOWN_UNITS if k.isascii() and len(k) > 2 and squash(k) == squash(u)), u)
+
+
 def to_units(product: Product, quantity: float, unit: str | None) -> QtyResult:
     """Convert what the retailer said into sellable units for this SKU, or refuse."""
-    u = _norm(unit or "")
+    u = _respell(_norm(unit or ""))
     if quantity is None or quantity <= 0:
         return QtyResult(False, None, error="Quantity must be a positive number. Ask the retailer how many.")
     su = _norm(product.selling_unit)                       # e.g. "1-litre pack" -> "1 litre pack"
