@@ -300,6 +300,11 @@ def build_queue(store: DataStore, calls: dict[str, list[dict]] | None = None) ->
             continue
         memo = f"{b.memory_detail}; " if b.memory_detail else ""
         due = len(b.core) + len(b.also_due)
+        if not store.history.get(rid):           # a store added with no orders on record: call for a first order
+            out.append(QueueEntry(rid, r.name, r.city, r.language, r.calling_window, "call",
+                                  f"{memo}new store, no orders on record yet - call for a first order", 0, 0, 0,
+                                  b.memory_note or "New store"))
+            continue
         if due == 0:
             out.append(QueueEntry(rid, r.name, r.city, r.language, r.calling_window, "skip",
                                   f"{memo}nothing due this cycle", 0, 0, 0, b.memory_note or "Nothing due"))

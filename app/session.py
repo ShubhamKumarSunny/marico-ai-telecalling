@@ -535,6 +535,7 @@ class CallSession:
             "identity_verified": self.identity_verified, "outcome": self.outcome, "summary": self.summary,
             "order_status": self.order_status, "order": self.order_record, "cart": self.cart(),
             "events": [asdict(e) for e in self.events], "transcript": self.transcript, "metrics": self.metrics,
+            "changes": self.changes,      # order edits, and every code check that overrode the model
         }
 
     def save(self):

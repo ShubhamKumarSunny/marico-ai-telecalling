@@ -31,7 +31,8 @@ from google.genai import types
 from .agent import api_key, function_declarations
 from .prompts import opening_line, system_prompt
 from .session import CallSession
-from .tools import claims_add, UNRECORDED_ADD_CHECK, run_tool, unrecorded_add
+from .tools import (dropped_items, dropped_items_check, claims_add, leaked_call_check, leaked_calls, run_tool,
+                    strip_leaked_calls, unconfirmed_claim, UNCONFIRMED_CHECK, UNRECORDED_ADD_CHECK, unrecorded_add)
 
 log = logging.getLogger("live")
 
@@ -132,7 +133,7 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
         if turn["retailer"].strip():
             s.log("retailer", turn["retailer"].strip())
         if turn["agent"].strip() or turn["tools"]:
-            text = turn["agent"].strip() + (" [interrupted]" if turn["interrupted"] else "")
+            text = strip_leaked_calls(turn["agent"]).strip() + (" [interrupted]" if turn["interrupted"] else "")
             last = s.transcript[-1] if s.transcript else None
             if last and last["role"] == "agent" and not turn["retailer"].strip():   # agent kept talking after a tool
                 last["text"] = f"{last['text']} {text}".strip()
@@ -251,17 +252,26 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
                         flush()
                         return
                     if sc.interrupted or spoke:
-                        # Code checks the claim: "noted"/"added" with no order line changed -> make it add the item
-                        fix = (not sc.interrupted and ctl["checks"] < 3
-                               and unrecorded_add(turn["agent"], turn["tools"]))
+                        # Code checks what the agent said against what happened, and sends one correction:
+                        # "confirmed" while the order is not; a tool call written as text; "added" with no order line
+                        fix = None
+                        if not sc.interrupted and ctl["checks"] < 3:
+                            if unconfirmed_claim(turn["agent"], s):
+                                fix = (UNCONFIRMED_CHECK, "agent said the order was confirmed but it was not")
+                            elif names := leaked_calls(turn["agent"]):
+                                fix = (leaked_call_check(names), f"agent wrote {', '.join(names)} as text, not a call")
+                            elif dropped := dropped_items(turn["agent"], turn["tools"], s):
+                                fix = (dropped_items_check(dropped), f"agent said {', '.join(dropped)} went in; it was refused")
+                            elif unrecorded_add(turn["agent"], turn["tools"]):
+                                fix = (UNRECORDED_ADD_CHECK, "agent claimed an item was added but no order line changed")
                         flush()
                         if sc.turn_complete:
                             await send({"type": "turn_complete", "state": state()})
                         if fix:
                             ctl["checks"] += 1
-                            s.note_guard("agent claimed an item was added but no order line changed")
-                            log.info("unrecorded add, sending a correction")
-                            await session.send_realtime_input(text=UNRECORDED_ADD_CHECK)
+                            s.note_guard(fix[1])
+                            log.info("%s, sending a correction", fix[1])
+                            await session.send_realtime_input(text=fix[0])
 
     try:
         async with live_client().aio.live.connect(model=LIVE_MODEL, config=live_config(s)) as session:

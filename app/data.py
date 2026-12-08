@@ -14,6 +14,9 @@ from pathlib import Path
 import openpyxl
 
 DEFAULT_WORKBOOK = Path(__file__).resolve().parent.parent / "data" / "Marico_Synthetic_Data.xlsx"
+# For a store added to Retailer_Master without a Retailer_Preferences row
+DEFAULT_WINDOW = (10 * 60, 19 * 60)
+DEFAULT_CYCLE_DAYS = 30
 
 
 @dataclass(frozen=True)
@@ -82,11 +85,13 @@ class Retailer:
 
     @property
     def window(self) -> tuple[int, int]:
-        """Calling window as minutes-from-midnight (start, end)."""
-        a, b = self.calling_window.split("-")
-        h1, m1 = map(int, a.split(":"))
-        h2, m2 = map(int, b.split(":"))
-        return h1 * 60 + m1, h2 * 60 + m2
+        """Calling window as minutes-from-midnight (start, end). "15:00-17:00"; also "15-17" or "15:00 - 17:00"."""
+        try:
+            a, b = (x.strip() for x in self.calling_window.split("-"))
+            (h1, m1), (h2, m2) = ((list(map(int, x.split(":"))) + [0])[:2] for x in (a, b))
+            return h1 * 60 + m1, h2 * 60 + m2
+        except ValueError:       # a store added without a usable window: normal shop hours
+            return DEFAULT_WINDOW
 
 
 def _parse_size(pack: str) -> tuple[float, str]:
@@ -138,21 +143,28 @@ class DataStore:
                 retailer_id=r["Retailer_ID"], name=r["Retailer_Name"], city=r["City"], state=r["State"],
                 language=r["Preferred_Language"], outlet_type=r["Outlet_Type"], segment=r["Retailer_Segment"],
                 distributor_id=r["Distributor_ID"], contact_id=r["Synthetic_Contact_ID"],
-                monthly_sales=int(r["Estimated_Monthly_Sales_INR"]),
+                monthly_sales=int(r["Estimated_Monthly_Sales_INR"] or 0),
             )
         for r in _rows(wb["Retailer_Preferences"]):
             ret = self.retailers.get(r["Retailer_ID"])
             if ret is None:
                 continue
-            ret.calling_window = r["Preferred_Calling_Window"]
-            ret.preferred_brands = [b.strip() for b in str(r["Preferred_Brands"]).split(",") if b.strip()]
-            ret.purchase_frequency_days = int(r["Purchase_Frequency_Days"])
-            ret.typical_order_value = int(r["Typical_Order_Value_INR"])
-            ret.cross_sell_label = r["Cross_Sell_Opportunity"]
+            ret.calling_window = str(r["Preferred_Calling_Window"] or "").strip()
+            ret.preferred_brands = [b.strip() for b in str(r["Preferred_Brands"] or "").split(",") if b.strip()]
+            ret.purchase_frequency_days = int(r["Purchase_Frequency_Days"] or DEFAULT_CYCLE_DAYS)
+            ret.typical_order_value = int(r["Typical_Order_Value_INR"] or 0)
+            ret.cross_sell_label = r["Cross_Sell_Opportunity"] or ""
             ret.do_not_call = str(r["Do_Not_Call_Flag"]).strip().lower() == "yes"
             # Master and Preferences agree on language for all 100 rows; Preferences wins if they ever differ.
             if r.get("Preferred_Language"):
                 ret.language = r["Preferred_Language"]
+
+        # A store added to Retailer_Master without a Retailer_Preferences row: normal shop hours, a monthly cycle.
+        self.missing_preferences = [rid for rid, r in self.retailers.items() if not r.calling_window]
+        for rid in self.missing_preferences:
+            r = self.retailers[rid]
+            r.calling_window = "10:00-19:00"
+            r.purchase_frequency_days = r.purchase_frequency_days or DEFAULT_CYCLE_DAYS
 
         # the workbook's own flags; a DNC asked for during a call is added in memory and undone by the demo reset
         self.dnc_in_data: set[str] = {rid for rid, r in self.retailers.items() if r.do_not_call}
@@ -172,7 +184,7 @@ class DataStore:
         for r in _rows(wb["Distributor_Inventory"]):
             s = StockRow(
                 distributor_id=r["Distributor_ID"], sku_id=r["SKU_ID"],
-                available=int(r["Available_Stock_Units"]), status=r["Stock_Status"],
+                available=int(r["Available_Stock_Units"] or 0), status=r["Stock_Status"],
                 last_updated=_d(r["Last_Updated"]),
             )
             self.stock[(s.distributor_id, s.sku_id)] = s
@@ -195,7 +207,9 @@ class DataStore:
 
     def stock_for(self, retailer_id: str, sku_id: str) -> StockRow:
         """Stock is always read at the retailer's mapped distributor (data-use principle)."""
-        return self.stock[(self.retailers[retailer_id].distributor_id, sku_id)]
+        d = self.retailers[retailer_id].distributor_id
+        # no Distributor_Inventory row (a new product or distributor): treated as out of stock, never guessed
+        return self.stock.get((d, sku_id)) or StockRow(d, sku_id, 0, "Not stocked", self.as_of)
 
     def history_for(self, retailer_id: str) -> dict[str, HistoryRow]:
         return {h.sku_id: h for h in self.history.get(retailer_id, [])}

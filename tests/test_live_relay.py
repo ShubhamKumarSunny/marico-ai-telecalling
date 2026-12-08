@@ -239,3 +239,66 @@ def test_confirm_after_the_retailers_yes_goes_through(monkeypatch):
     ])
     assert s.order_status == "confirmed"
     assert s.order_record["confirmation_evidence"]["retailer_words"] == "हाँ जी, confirm कर दो।"
+
+
+def test_said_confirmed_when_it_was_not_gets_corrected(monkeypatch):
+    """PD01, 8 Dec: confirm_order was refused (never read back) and the agent still said 'order confirmed'."""
+    from app.tools import UNCONFIRMED_CHECK
+    s = CallSession(get_store(), "R023")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    run_tool(s, "set_order_item", {"sku_id": "P002", "quantity": 10, "unit": "pieces"})
+    sess, _ = run_relay(monkeypatch, s, [
+        heard("हां, ऑर्डर पक्का है।"),
+        tool("confirm_order", retailer_words="हां, ऑर्डर पक्का है।"),
+        said("आपका ऑर्डर कंफर्म हो गया है! धन्यवाद।", done=True),
+    ])
+    assert s.order_status != "confirmed" and not s.order_record
+    assert any(m.get("text") == UNCONFIRMED_CHECK for m in sess.sent)
+
+
+def test_tool_call_written_as_text_gets_corrected(monkeypatch):
+    """PD01, 8 Dec: '<call:read_back_order/>' came out in the speech; the read-back never ran."""
+    s = CallSession(get_store(), "R023")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    sess, _ = run_relay(monkeypatch, s, [
+        heard("1 लीटर के 10 पैक भेज दें।"),
+        tool("set_order_item", sku_id="P006", quantity=10, unit="pieces"),
+        said("मैंने Saffola Gold 1 litre के 10 पैक लगा दिए हैं।<call:read_back_order/>", done=True),
+    ])
+    assert any("read_back_order into your speech" in (m.get("text") or "") for m in sess.sent)
+    assert not any("<call" in t["text"] for t in s.transcript)
+
+
+def test_a_refused_item_called_added_gets_corrected(monkeypatch):
+    """RX4, 8 Dec: two items in one breath; the second was sent as '10 millilitres' and refused, both called added."""
+    s = CallSession(get_store(), "R027")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    sess, _ = run_relay(monkeypatch, s, [
+        heard("Saffola Gold 1 litre के 5 और Parachute 200 ml के 10 भेज दो"),
+        tool("set_order_item", sku_id="P006", quantity=5, unit="litre"),
+        tool("set_order_item", sku_id="P002", quantity=10, unit="millilitres"),
+        said("Saffola Gold के 5 और Parachute 200 ml के 10 मैंने लिख लिए हैं।", done=True),
+    ])
+    assert "P006" in s.lines and "P002" not in s.lines
+    assert any("Parachute Coconut Oil 200 ml did NOT go into the order" in (m.get("text") or "") for m in sess.sent)
+
+
+def test_what_the_new_checks_must_not_flag():
+    from app.catalog import to_units
+    from app.tools import dropped_items, leaked_calls, strip_leaked_calls, unconfirmed_claim
+    st = get_store()
+    s = CallSession(st, "R023")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    assert not unconfirmed_claim("आपका ऑर्डर कंफर्म हो गया है!", s)                    # nothing in the order
+    run_tool(s, "set_order_item", {"sku_id": "P002", "quantity": 10, "unit": "pieces"})
+    assert unconfirmed_claim("आपका ऑर्डर कंफर्म हो गया है!", s)
+    assert unconfirmed_claim("Your order is confirmed.", s)
+    assert not unconfirmed_claim("क्या मैं ऑर्डर कंफर्म कर दूँ?", s)                   # a question
+    assert not unconfirmed_claim("आपका callback 5 बजे का पक्का हो गया है।", s)         # not about the order
+    assert leaked_calls("ठीक है <call:end_call{outcome:order_placed}> नमस्ते") == ["end_call"]
+    assert leaked_calls("<call:not_a_tool/>") == [] and strip_leaked_calls("a<call:read_back_order/>b") == "ab"
+    stock = [{"tool": "set_order_item", "args": {"sku_id": "P001"}, "result": {"error": "STOCK_LIMIT: only 11"}}]
+    assert dropped_items("200 ml के 10 लिख लिए हैं, 500 ml के 11 ही हैं", stock, s) == []   # told the retailer
+    p002, p001 = st.products["P002"], st.products["P001"]
+    assert to_units(p002, 10, "millilitres").error.startswith("UNIT_IS_PACK_SIZE")
+    assert to_units(p001, 1000, "ml").units == 2 and to_units(st.products["P006"], 5, "litre").units == 5

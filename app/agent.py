@@ -26,7 +26,8 @@ from google.genai import errors, types
 
 from .prompts import opening_line, system_prompt
 from .session import CallSession
-from .tools import TOOL_SPECS, UNRECORDED_ADD_CHECK, run_tool, unrecorded_add
+from .tools import (dropped_items, dropped_items_check, TOOL_SPECS, UNCONFIRMED_CHECK, UNRECORDED_ADD_CHECK,
+                    leaked_call_check, leaked_calls, run_tool, strip_leaked_calls, unconfirmed_claim, unrecorded_add)
 
 log = logging.getLogger("agent")
 
@@ -365,11 +366,22 @@ class TextAgent:
             spoken += [p.text for p in cand.parts if p.text and not p.thought]
             calls = [p.function_call for p in cand.parts if p.function_call]
             if not calls:
-                if not checked and unrecorded_add(" ".join(spoken), turn_tools):
-                    checked = True      # it said "noted" but the cart did not change: have it actually add the item
+                # Code checks what it is about to say against what happened; one correction, before it is spoken
+                said, fix = " ".join(spoken), None
+                if not checked:
+                    if unconfirmed_claim(said, self.s):
+                        fix = (UNCONFIRMED_CHECK, "agent said the order was confirmed but it was not")
+                    elif names := leaked_calls(said):
+                        fix = (leaked_call_check(names), f"agent wrote {', '.join(names)} as text, not a call")
+                    elif dropped := dropped_items(said, turn_tools, self.s):
+                        fix = (dropped_items_check(dropped), f"agent said {', '.join(dropped)} went in; it was refused")
+                    elif unrecorded_add(said, turn_tools):
+                        fix = (UNRECORDED_ADD_CHECK, "agent claimed an item was added but no order line changed")
+                if fix:
+                    checked = True
                     spoken = []
-                    self.s.note_guard("agent claimed an item was added but no order line changed")
-                    self.contents.append(types.Content(role="user", parts=[types.Part(text=UNRECORDED_ADD_CHECK)]))
+                    self.s.note_guard(fix[1])
+                    self.contents.append(types.Content(role="user", parts=[types.Part(text=fix[0])]))
                     continue
                 break
             responses = []
@@ -381,7 +393,7 @@ class TextAgent:
                 self.tool_log.append(entry)
                 responses.append(types.Part(function_response=types.FunctionResponse(id=fc.id, name=fc.name, response=result)))
             self.contents.append(types.Content(role="user", parts=responses))
-        text = " ".join(t.strip() for t in spoken if t.strip())
+        text = strip_leaked_calls(" ".join(t.strip() for t in spoken if t.strip())).strip()
         self.s.log("agent", text)
         self.s.transcript[-1]["tools"] = turn_tools   # kept with the call record for audit / replay
         self.latencies.append(time.time() - t0)

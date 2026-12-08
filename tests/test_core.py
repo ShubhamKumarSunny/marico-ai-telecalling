@@ -344,3 +344,36 @@ def test_a_mistyped_unit_is_read_but_boxes_are_still_refused(store):
     assert not to_units(p, 5, "boxx").ok and "UNIT_CONVERSION_UNKNOWN" in to_units(p, 5, "boxx").error
     assert not to_units(p, 5, "crates").ok and not to_units(p, 5, "xyz").ok
 
+
+
+def test_stores_and_products_added_to_the_workbook(tmp_path):
+    """Adding rows by hand: a store with no orders, one with no preferences row, one on a distributor with no stock rows,
+    and a product with no stock row. Nothing crashes; missing stock is 0, never guessed; missing preferences get shop
+    hours; a store with no orders is called for a first order; the Data health tab says what was assumed."""
+    import openpyxl
+    from app.data import DEFAULT_WORKBOOK, DataStore
+    from app.data_health import data_health
+    wb = openpyxl.load_workbook(DEFAULT_WORKBOOK)
+    wb["Retailer_Master"].append(["R101", "New Kirana", "Pune", "Maharashtra", "Marathi", "Kirana", "Medium", "D001", "TEST-0101", 60000])
+    wb["Retailer_Preferences"].append(["R101", "10:00-20:00", "Marathi", "Parachute", 30, 3000, "", "No"])
+    wb["Retailer_Master"].append(["R103", "No Prefs Store", "Delhi", "Delhi", "Hindi", "Kirana", "Low", "D002", "TEST-0103", None])
+    wb["Retailer_Master"].append(["R104", "New Distributor Shop", "Agra", "Uttar Pradesh", "Hindi", "Kirana", "Low", "D011", "TEST-0104", 20000])
+    wb["Retailer_Preferences"].append(["R104", "15-17", "Hindi", None, None, None, None, None])
+    wb["Product_Master"].append(["P021", "Parachute", "Parachute Gold Coconut Oil", "250 ml", "Hair Oil", 120, 96, "piece", 1])
+    wb.save(tmp_path / "w.xlsx")
+    st = DataStore(tmp_path / "w.xlsx")
+
+    assert st.retailers["R103"].window == (600, 1140) and st.retailers["R103"].purchase_frequency_days == 30
+    assert st.retailers["R104"].window == (900, 1020)
+    assert st.stock_for("R104", "P001").available == 0 and st.stock_for("R101", "P021").available == 0
+    q = {e.retailer_id: e for e in build_queue(st)}
+    assert q["R101"].action == "call" and q["R101"].badge == "New store"
+    s = CallSession(st, "R101")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    assert "OUT_OF_STOCK" in run_tool(s, "set_order_item", {"sku_id": "P021", "quantity": 2, "unit": "pieces"})["error"]
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 5, "unit": "pieces"})
+    run_tool(s, "read_back_order", {})
+    s.hear("haan ")
+    assert run_tool(s, "confirm_order", {"retailer_words": "haan"})["ok"]
+    titles = {f["title"] for f in data_health(st)}
+    assert {"Stores without a Retailer_Preferences row", "Products with no Distributor_Inventory row"} <= titles

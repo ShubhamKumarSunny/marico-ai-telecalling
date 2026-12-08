@@ -154,6 +154,71 @@ def unrecorded_add(text: str, tools: list[dict]) -> bool:
     return not any(t["tool"] == "set_order_item" and t["result"].get("ok") for t in tools)
 
 
+# The agent tells the retailer the order is confirmed, but confirm_order has not succeeded. Seen 8 Dec on the voice path:
+# confirm_order was refused (no read-back) and the agent still said "आपका ऑर्डर कंफर्म हो गया है!".
+_ORDER_WORD = re.compile(r"order|ऑर्डर|आर्डर|ஆர்டர்", re.I)
+_CONFIRM_DONE = re.compile(
+    r"(?:confirm|कंफर्म|कन्फर्म|पक्का|book|बुक|place|प्लेस|lock|लॉक)\w*\s*(?:हो\s*(?:गया|गई|चुका|चुकी)|कर\s*(?:दिया|दी))"
+    r"|\b(?:is|has been|was)\s+(?:now\s+)?(?:confirmed|placed|booked)\b|\border\s+confirmed\b"
+    r"|\b(?:confirmed|placed|booked)\s+(?:your|the)\s+order\b|உறுதி\s*(?:செய்யப்பட்டது|ஆகிவிட்டது|ஆனது)", re.I)
+UNCONFIRMED_CHECK = (
+    "[System check, not from the retailer: the order is NOT confirmed - confirm_order did not succeed, so nothing was "
+    "placed. Tell the retailer in a few words that you will read the order out once more, call read_back_order, read "
+    "the full order and total, and ask for their yes. Do not mention this check.]")
+
+
+def unconfirmed_claim(text: str, s: CallSession) -> bool:
+    """The agent says the order is confirmed or placed while it is not."""
+    t = text or ""
+    return (bool(s.lines) and s.order_status != "confirmed"
+            and bool(_CONFIRM_DONE.search(t)) and bool(_ORDER_WORD.search(t)))
+
+
+# Gemini Live sometimes writes a function call into its speech ("<call:read_back_order/>") instead of making it.
+_LEAKED_CALL = re.compile(r"<\s*/?\s*call\s*:\s*([a-z_]+)[^>]*>?", re.I)
+
+
+def leaked_calls(text: str) -> list[str]:
+    """Tool names the agent wrote as text instead of calling. They did not run."""
+    names = {t["name"] for t in TOOL_SPECS}
+    return [n for n in dict.fromkeys(_LEAKED_CALL.findall(text or "")) if n in names]
+
+
+def strip_leaked_calls(text: str) -> str:
+    return _LEAKED_CALL.sub("", text or "")
+
+
+def leaked_call_check(names: list[str]) -> str:
+    return (f"[System check, not from the retailer: you wrote {', '.join(names)} into your speech as text, so it did "
+            "NOT run. Make the real function call now and carry on from its result. Never put tool calls in what you "
+            "say. Do not mention this check.]")
+
+
+# Refusals the agent must talk through with the retailer anyway; any other refusal means the call itself was wrong
+_DISCUSSED = ("OUT_OF_STOCK", "STOCK_LIMIT", "UNIT_CONVERSION_UNKNOWN", "IDENTITY_NOT_VERIFIED", "ORDER_ALREADY")
+
+
+def dropped_items(text: str, tools: list[dict], s: CallSession) -> list[str]:
+    """The agent says items are added, but one set_order_item of this turn was refused (e.g. a pack size sent as the
+    unit) and that product is not in the order. Seen 8 Dec: two items asked for, one refused, both called added."""
+    if not _ADD_CLAIM.search(text or ""):
+        return []
+    out = []
+    for t in tools:
+        err = str(t["result"].get("error") or "")
+        sku = str(t["args"].get("sku_id", "")).upper()
+        if (t["tool"] == "set_order_item" and err and not err.startswith(_DISCUSSED)
+                and sku in s.store.products and sku not in s.lines and s.store.products[sku].display not in out):
+            out.append(s.store.products[sku].display)
+    return out
+
+
+def dropped_items_check(names: list[str]) -> str:
+    return (f"[System check, not from the retailer: {', '.join(names)} did NOT go into the order - set_order_item "
+            "refused it; its error says why. Fix it now with set_order_item if the error says how, otherwise ask the "
+            "retailer. Then tell them correctly what is in the order. Do not mention this check.]")
+
+
 def _search(s: CallSession, query: str) -> dict:
     m = search_products(s.store, query)
     cands = [s.product_view(p.sku_id) for p in m.candidates]

@@ -16,6 +16,16 @@ def data_health(st: DataStore) -> list[dict]:
     add("high", "Do-Not-Call retailers", f"{len(dnc)} flagged: {', '.join(dnc)} (R001 is the brief's own sample retailer).",
         "Excluded from the dialler before any call; the API refuses to start a call to them.")
 
+    if st.missing_preferences:      # only appears when someone adds a store without its preferences row
+        add("medium", "Stores without a Retailer_Preferences row", ", ".join(st.missing_preferences) + ".",
+            "Called between 10:00 and 19:00 on a 30-day reorder cycle until a preferences row is added.")
+    missing = [f"{d}/{k}" for d in {r.distributor_id for r in st.retailers.values()} for k in st.products
+               if (d, k) not in st.stock]
+    if missing:
+        add("medium", "Products with no Distributor_Inventory row",
+            f"{len(missing)} distributor/product pairs, e.g. {', '.join(sorted(missing)[:6])}.",
+            "Treated as out of stock (0 units): never offered, never added, until a stock row is added.")
+
     names = Counter(r.name for r in st.retailers.values())
     dups = {n: c for n, c in names.items() if c > 1}
     same_city = Counter((r.name, r.city) for r in st.retailers.values())

@@ -67,7 +67,8 @@ function renderQueue() {
   const rows = S.queue.filter((q) => (!lang || q.language === lang) &&
     (!term || `${q.retailer_name} ${q.retailer_id} ${q.city}`.toLowerCase().includes(term)));
   const calls = S.queue.filter((q) => q.action === "call").length;
-  $("#queue-count").textContent = `${calls} to call · ${S.queue.length - calls} blocked`;
+  const dnc = S.queue.filter((q) => q.badge === "DNC").length, rest = S.queue.length - calls - dnc;
+  $("#queue-count").textContent = `${calls} to call · ${dnc} do-not-call` + (rest ? ` · ${rest} nothing due` : "");
   $("#queue").innerHTML = rows.map((q, i) => `<li data-id="${q.retailer_id}" class="${q.action === "skip" ? "skip" : ""} ${S.selected === q.retailer_id ? "sel" : ""}" title="${esc(q.reason)}">
       <div class="q-name">${esc(q.retailer_name)} <span class="muted small">${q.retailer_id}</span></div>
       <div class="q-val">${q.action === "skip" ? badge(q.badge) : inr(q.core_value)}</div>

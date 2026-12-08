@@ -53,7 +53,8 @@ NO_CONVERSION_UNITS = {"box", "boxes", "carton", "cartons", "case", "cases", "pe
                        "dabba", "dabbe", "डब्बा", "डब्बे", "crate", "crates", "outer", "outers",
                        "bundle", "bundles", "bag", "bags", "shrink", "tray", "trays", "line", "ladi"}
 VOLUME_UNITS = {"litre": 1000, "litres": 1000, "liter": 1000, "liters": 1000, "ltr": 1000, "l": 1000,
-                "लीटर": 1000, "ml": 1}
+                "लीटर": 1000, "ml": 1, "mls": 1, "millilitre": 1, "millilitres": 1, "milliliter": 1,
+                "milliliters": 1, "मिलीलीटर": 1, "एमएल": 1}
 WEIGHT_UNITS = {"kg": 1000, "kgs": 1000, "kilo": 1000, "kilos": 1000, "किलो": 1000, "g": 1, "gm": 1,
                 "gram": 1, "grams": 1, "ग्राम": 1}
 
@@ -214,6 +215,12 @@ def to_units(product: Product, quantity: float, unit: str | None) -> QtyResult:
             return QtyResult(False, None, error=f"{product.display} is sold by {product.size_dim}, not {unit}. Ask again.")
         total = quantity * per
         packs = total / product.size_value
+        if packs < 1:      # "Parachute 200 ml ke 10" sent as 10 ml: the pack size went into the unit
+            return QtyResult(False, None, error=(
+                f"UNIT_IS_PACK_SIZE: {quantity:g} {unit} is less than one {product.pack_size} pack. The pack size "
+                f"is already fixed by the product; the quantity is a count. If the retailer said "
+                f"'{product.pack_size} ke {quantity:g}', call set_order_item again now with quantity {quantity:g} "
+                f"and unit 'pieces'."))
         if abs(packs - round(packs)) > 1e-6:
             return QtyResult(False, None, error=(
                 f"{quantity:g} {unit} is not a whole number of {product.pack_size} packs. "

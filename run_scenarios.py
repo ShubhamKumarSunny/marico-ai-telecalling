@@ -127,6 +127,7 @@ SCRIPT_VOICES = [(r"[\u0900-\u097F]", "hi-IN-SwaraNeural"), (r"[\u0B80-\u0BFF]",
 async def _speech_pcm16(text: str) -> bytes:
     """Retailer line -> neural TTS (a voice for the line's script) -> 16 kHz mono PCM16, as the browser would send."""
     import edge_tts
+    text = re.sub(r"\[unclear\]\s*", "", text)   # a text-path marker; on the voice path the mumble itself is the test
     voice = next((v for rng, v in SCRIPT_VOICES if re.search(rng, text)), "en-IN-NeerjaNeural")
     mp3 = b"".join([c["data"] async for c in edge_tts.Communicate(text, voice).stream() if c["type"] == "audio"])
     ff = await asyncio.create_subprocess_exec("ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000",
