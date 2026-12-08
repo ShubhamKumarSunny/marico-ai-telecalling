@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
+from . import memory
 from .data import DataStore
 from .planner import CallBrief, build_brief
 
@@ -177,7 +178,8 @@ class CallSession:
         self.recorded_at = self._t0.isoformat(timespec="seconds")
         self.started_at = self.clock.isoformat(timespec="seconds")
         self.identity_verified: bool | None = None
-        self.brief: CallBrief = build_brief(store, retailer_id)
+        # what earlier calls with this shop left (orders, tickets, callbacks): read from the saved call records
+        self.brief: CallBrief = build_brief(store, retailer_id, memory.load_calls(OUTPUT_DIR).get(retailer_id))
         self.lines: dict[str, OrderLine] = {}
         self.version = 0
         self.readback_version = -1
@@ -232,7 +234,7 @@ class CallSession:
                     "detail, and end the call politely with end_call(outcome='wrong_person')."}
         self.identity_verified = True
         b = self.brief
-        return {
+        res = {
             "verified": True,
             "brief": {
                 "retailer": b.retailer_name, "salutation": b.salutation, "city": b.city,
@@ -253,6 +255,19 @@ class CallSession:
                     "pitch_facts": b.cross_sell.pitch_hint}),
             },
         }
+        if b.earlier_calls:         # released only now, after the identity check, like the rest of the brief
+            if say := memory.first_mention(b.earlier_calls, b.already_ordered, b.pending_callback, self.clock):
+                res["brief"]["mention_first"] = say
+            res["brief"]["earlier_calls_with_this_shop"] = b.earlier_calls
+            if b.already_ordered:
+                res["brief"]["already_ordered_this_cycle"] = [
+                    {"product": o["product"], "qty": o["qty"], "when": o["when"]} for o in b.already_ordered]
+            if b.pending_callback:
+                cb = b.pending_callback
+                res["brief"]["callback_they_asked_for"] = {
+                    "time": cb["say_it_as"], "asked": cb["asked"], "reason": cb["reason"],
+                    "this_call_is_earlier_than_that": self.clock < datetime.fromisoformat(cb["scheduled_for"])}
+        return res
 
     # ---- catalogue -----------------------------------------------------------------------
     def product_view(self, sku_id: str) -> dict:
@@ -310,7 +325,7 @@ class CallSession:
     def _upsell_hint(self, sku_id: str, units: int) -> dict | None:
         """One quantity upsell per call, decided in code: the retailer asked for well under what their own sales need
         until the next order (the brief's suggested quantity, already capped at distributor stock)."""
-        if self.upsell is not None:
+        if self.upsell is not None or sku_id in self.brief.declined_upsells:   # a "no" in an earlier call stands
             return None
         rec = next((x for x in self.brief.core + self.brief.also_due if x.sku_id == sku_id), None)
         if rec is None or units >= UPSELL_BELOW * rec.suggested_qty or rec.suggested_qty - units < UPSELL_MIN_GAP:

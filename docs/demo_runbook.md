@@ -6,7 +6,7 @@
 2. Wear **headphones**. The agent can be interrupted, so speaker echo can make it stop mid-sentence.
 3. Check the free model pool: open http://localhost:8765/api/models. `benched_for_s` should be 0 for `gemini-3.5-flash-lite`.
 4. Do one warm-up live call (R023, answer "हाँ जी"), then hang up. This confirms the mic permission and Gemini Live.
-5. After the warm-up call, open the **Outputs** tab and press **Start a clean demo**. Saved calls move to `outputs/archive/` (nothing is deleted) and the header counters start at zero.
+5. After the warm-up call, open the **Outputs** tab and press **Start a clean demo**. Saved calls move to `outputs/archive/` (nothing is deleted) and the header counters start at zero. This also clears the agent's memory: without it, a shop you rehearsed with would be greeted with "your order is on its way", and the items you ordered would not be pitched. Shops with memory show a badge in the call plan (*Ordered*, *Callback*, *Complaint*, *Call dropped*); after the reset there should be none.
 6. Don't run the test suites on demo day: they use the same free Gemini quota that the text backup needs. Live voice has its own quota.
 7. In the retailer card, set **HH:MM** inside the retailer's calling window (shown on the card). This avoids the "outside window" banner.
 
@@ -37,6 +37,8 @@ Speak naturally; the lines below are examples, not a script. After each call, sh
 - **Discount, R003.** "थोड़ा discount दो तो लूँगा". The agent cannot approve it, logs the request, and continues at the billing price.
 - **Regional language, R010 Patel Provisions, Chennai (15:30).** The agent opens in Tamil. Answer in Hindi ("हाँ जी, Patel Provisions ही है") and it carries on in Hindi; a Tamil speaker can stay in Tamil. Order "Saffola Gold 5 litre के तीन".
 - **Upsell, R047 Royal General Store, Mumbai (15:30).** "Parachute 500 ml के 6 भेज दो". The shop sells about 16 a month, so the agent suggests 12 once, with that reason. Say yes (the Events tab shows `upsell accepted`) or no (it keeps 6 and does not ask again).
+- **Memory of an earlier call, R002.** Scenarios 4 and 5 both use R002, so if the panel picks both, the second call opens with the first order ("आपका Parachute वाला order रास्ते में है") and does not pitch it again. Point at *Earlier calls* in the Call brief tab and the *Ordered* badge in the call plan. A refusal with a callback (scenario 6) is remembered too: call R062 again and the agent apologises for calling before the agreed day.
+- **Callback remembered the same day, R004 Anand Traders (15:30).** Say "अभी busy हूँ, 4 बजे के बाद call करना" and let it end. Call again with the clock at 15:45: the console warns that the call is early, and the agent apologises and keeps 4 PM. Call again at 16:15: it says it is calling back as you asked, and after that call the *Callback* badge is gone.
 - **A "thank you" is not a yes.** After the read-back, say only "धन्यवाद". The agent asks again whether to confirm; the `confirm_order` chip under that turn shows NOT_A_CLEAR_YES.
 
 ## Talking points while it runs

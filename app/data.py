@@ -154,6 +154,9 @@ class DataStore:
             if r.get("Preferred_Language"):
                 ret.language = r["Preferred_Language"]
 
+        # the workbook's own flags; a DNC asked for during a call is added in memory and undone by the demo reset
+        self.dnc_in_data: set[str] = {rid for rid, r in self.retailers.items() if r.do_not_call}
+
         self.history: dict[str, list[HistoryRow]] = {}
         for r in _rows(wb["Purchase_History"]):
             h = HistoryRow(

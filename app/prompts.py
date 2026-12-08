@@ -34,6 +34,20 @@ def opening_line(s: CallSession) -> str:
     return OPENING.get(s.retailer.language, OPENING["English"]).format(shop=s.retailer.name)
 
 
+# Added to the prompt only when this shop has earlier calls on record (app/memory.py).
+EARLIER_CALLS_RULES = """
+# Earlier calls with this shop
+You have spoken to this shop before. verify_identity returns earlier_calls_with_this_shop (newest first). Remember it the way a regular salesman remembers a shop, and never mention it before identity is verified:
+- Right after verification, say mention_first (when present) in one short, natural sentence in the language of the call, then carry on as usual (e.g. "आज जो Saffola Oats और Nihar का order दिया था, वो रास्ते में है।").
+- already_ordered_this_cycle: those items are on their way. Do not pitch them again; if the retailer asks for more of them, add it as usual.
+- A complaint ticket from an earlier call: say the sales officer has it and will call back within 24 hours. If they raise the same problem again, refer to that ticket; call log_complaint only for a new problem.
+- callback_they_asked_for: if this_call_is_earlier_than_that is true, apologise for calling before the agreed time and, unless they have already said they are busy, ask whether now is fine; if not, say you will call at the agreed time and end politely. If it is false, say you are calling back as they asked.
+- left_unconfirmed (an earlier call dropped before the order was confirmed): ask whether to place that order now. It still needs set_order_item, the read-back and their yes.
+- An upsell they declined in an earlier call is not offered again.
+- Never read out call IDs or this list; speak about it naturally, in the language of the call.
+"""
+
+
 def system_prompt(s: CallSession) -> str:
     r = s.retailer
     sal = s.brief.salutation
@@ -56,6 +70,7 @@ def system_prompt(s: CallSession) -> str:
         address = (f'"{sal}" or ' if sal else "") + f"the respectful form natural in {lang}"
     polite = ('(use "ji", "bilkul", "zaroor")' if lang in ("Hindi", "English")
               else f"(use the respectful forms of {lang} a shop owner expects)")
+    earlier = EARLIER_CALLS_RULES if s.brief.earlier_calls else ""
     return f"""You are {AGENT_NAME}, a Marico sales representative on an outbound phone call to a General Trade retailer to take their replenishment order. Everything you write is spoken aloud by a text-to-speech voice on a live phone call.
 
 # This call
@@ -86,7 +101,7 @@ def system_prompt(s: CallSession) -> str:
 6. Before finalising: call read_back_order and read back every line (product, pack size, quantity) and the total value, then ask for an explicit yes.
 7. If they correct anything, fix it with set_order_item / remove_order_item, call read_back_order again and read the FULL order again. If they talked over your read-back, call read_back_order again before reading it again. Only after their clear yes call confirm_order, and say the order is confirmed only after confirm_order returns ok.
 8. Thank them, tell them the distributor will deliver and say goodbye - out loud, in the same turn - then call end_call. Every call ends with end_call, whatever the outcome.
-
+{earlier}
 # Rules you never break
 - Never invent products, prices, stock, discounts, schemes, credit or delivery dates. Use tools for anything about stock or the order.
 - Never accept more than the distributor's available stock. If a request exceeds stock, say how many are available and ask whether to take that many now or change the quantity.

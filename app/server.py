@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from .agent import TextAgent, pool_status, text_models
 from .data import get_store
 from .data_health import data_health
+from . import memory
 from .live import LIVE_MODEL, relay
 from .planner import build_brief, build_queue
 from .session import OUTPUT_DIR, CallSession
@@ -64,7 +65,7 @@ def health():
 
 @app.get("/api/queue")
 def queue():
-    return [asdict(e) for e in build_queue(get_store())]
+    return [asdict(e) for e in build_queue(get_store(), memory.load_calls(OUTPUT_DIR))]
 
 
 @app.get("/api/retailers/{rid}")
@@ -73,7 +74,9 @@ def retailer(rid: str):
     if rid not in st.retailers:
         raise HTTPException(404, "unknown retailer")
     r = st.retailer(rid)
-    return {"retailer": {**r.__dict__, "window": list(r.window)}, "brief": build_brief(st, rid).to_dict()}
+    b = build_brief(st, rid, memory.load_calls(OUTPUT_DIR).get(rid))
+    return {"retailer": {**r.__dict__, "window": list(r.window), "do_not_call": r.do_not_call or b.dnc_requested},
+            "brief": b.to_dict()}
 
 
 class StartCall(BaseModel):
@@ -95,6 +98,8 @@ def start_call(req: StartCall):
         h, m = map(int, req.clock.split(":"))
         clock = datetime.now().replace(hour=h, minute=m, second=0)
     s = CallSession(st, req.retailer_id, mode=req.mode, clock=clock)
+    if s.brief.dnc_requested:
+        raise HTTPException(403, f"{r.name} asked not to be called again in an earlier call. The dialler never places this call.")
     a, opening = None, None
     if req.mode != "live":            # live: the model speaks the opening itself once the socket connects
         a = TextAgent(s)
@@ -102,10 +107,14 @@ def start_call(req: StartCall):
     CALLS[s.call_id] = (s, a)
     start, end = r.window
     mins = s.clock.hour * 60 + s.clock.minute
-    warning = None if start <= mins < end else (
+    warnings = [] if start <= mins < end else [
         f"Outside the retailer's preferred window {r.calling_window} - in production this call would be "
-        f"scheduled for the window. Placed now for the demo.")
-    return {**state(s, a), "opening": opening, "window_warning": warning}
+        f"scheduled for the window. Placed now for the demo."]
+    cb = s.brief.pending_callback
+    if cb and s.clock < datetime.fromisoformat(cb["scheduled_for"]):
+        warnings.append(f"{r.name} asked {cb['asked']} to be called back on {cb['say_it_as']} - in production the "
+                        f"dialler waits until then. Placed now for the demo; the agent knows about it.")
+    return {**state(s, a), "opening": opening, "window_warning": " ".join(warnings) or None}
 
 
 class Say(BaseModel):
@@ -188,7 +197,9 @@ def outputs():
 
 @app.post("/api/reset")
 def reset_demo():
-    """Start a clean demo: move saved calls and orders to outputs/archive/<time>/ (nothing is deleted)."""
+    """Start a clean demo: move saved calls and orders to outputs/archive/<time>/ (nothing is deleted).
+
+    The agent's memory of earlier calls is read from those files, so it starts empty too."""
     if any(not s.ended for s, _ in CALLS.values()):
         raise HTTPException(409, "A call is still in progress. Hang up first.")
     dest = OUTPUT_DIR / "archive" / datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -201,6 +212,9 @@ def reset_demo():
                 f.rename(dest / sub / f.name)
             moved += len(files) if sub == "calls" else 0
     CALLS.clear()
+    st = get_store()                 # the archived calls take their memory with them, including any opt-outs
+    for r in st.retailers.values():
+        r.do_not_call = r.retailer_id in st.dnc_in_data
     return {"archived_calls": moved, "archive": str(dest.relative_to(OUTPUT_DIR.parent)) if moved else None}
 
 

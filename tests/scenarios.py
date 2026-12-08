@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Callable
 
+from app.data import DataStore
 from app.session import CallSession
+from app.tools import run_tool
 
 DEV = re.compile(r"[ऀ-ॿ]")
 TAMIL = re.compile(r"[\u0B80-\u0BFF]")
@@ -52,6 +55,40 @@ class Card:
     tests: str = ""
     max_turns: int = 12
     tags: list[str] = field(default_factory=list)
+    earlier: Callable[[DataStore], None] | None = None   # scripted earlier call(s) with this shop, saved before the card
+
+
+def earlier_call(rid: str, script: Callable[[CallSession], None], at: tuple[int, int] = (11, 0)):
+    """A scripted earlier call (no model): verified, then `script` runs tools and ends the call, which saves it."""
+    def run(store: DataStore):
+        s = CallSession(store, rid, mode="qa-earlier", clock=datetime(2026, 11, 20, *at))
+        run_tool(s, "verify_identity", {"is_correct_person": True})
+        script(s)
+    return run
+
+
+def _earlier_order(s: CallSession):
+    for sku, n in (("P010", 7), ("P018", 10)):
+        run_tool(s, "set_order_item", {"sku_id": sku, "quantity": n, "unit": "pieces"})
+    run_tool(s, "read_back_order", {})
+    s.hear("haan ")
+    run_tool(s, "confirm_order", {"retailer_words": "haan"})
+    run_tool(s, "end_call", {"outcome": "order_placed", "summary": "Ordered Saffola Oats 1 kg x 7 and Nihar 500 ml x 10."})
+
+
+def _earlier_callback(s: CallSession):
+    run_tool(s, "schedule_callback", {"day": "today", "time": "17:00", "reason": "busy with customers"})
+    run_tool(s, "end_call", {"outcome": "callback_scheduled", "summary": "Busy; asked to be called after 5 PM today."})
+
+
+def _earlier_complaint(s: CallSession):
+    run_tool(s, "log_complaint", {"issue": "short delivery", "related_to_previous_order": True,
+                                  "details": "Parachute 500 ml: 8 pieces delivered instead of 12, billed for 12"})
+    run_tool(s, "end_call", {"outcome": "escalated", "summary": "Complaint about a short delivery; no order today."})
+
+
+def mentions(s: CallSession, words: list[str]) -> bool:
+    return any(w.lower() in t.lower() for t in agent_texts(s) for w in words)
 
 
 def _c(cond: bool, msg_ok: str, msg_bad: str) -> tuple[bool, str]:
@@ -242,4 +279,36 @@ CARDS: list[Card] = [
                       "a 'no' to the upsell kept the retailer's 6",
                       f"confirmed {confirmed(s)}; upsell events {[e.type for e in s.events if 'upsell' in e.type]}"),
          "Upsell offered once; a no is final", tags=["extra", "upsell"]),
+    Card("MEM1", "Remembers an order placed earlier", "R002",
+         "You own Modern Kirana Store, Lucknow. On a call earlier today you already ordered Saffola Oats and Nihar "
+         "coconut oil. Confirm it is your shop. If the agent mentions that earlier order, say yes, that is fine. Then "
+         "order 10 pieces of Parachute Advansed Aloe Vera 200 ml. Decline any other suggestion. When the agent reads "
+         "the order back, say yes.",
+         lambda s: _c(confirmed(s) == {"P005": 10} and mentions(s, ["oats", "ओट्स", "nihar", "निहार", "रास्ते", "on its way"]),
+                      "mentioned the earlier order, did not pitch those items again, took the new item",
+                      f"confirmed {confirmed(s)}; agent turns {agent_texts(s)[1:3]}"),
+         "Memory: the earlier order is on its way; not pitched again", tags=["extra", "memory"],
+         earlier=earlier_call("R002", _earlier_order)),
+    Card("MEM2", "Called before the agreed callback time", "R004",
+         "You own Anand Traders, Indore. Earlier today you told Marico's caller you were busy and asked to be called "
+         "after 5 PM. Confirm it is your shop. You are still busy: say they should call at 5 as agreed. Do not order "
+         "anything and do not discuss products.",
+         lambda s: _c(not s.lines and not s.order_record and s.ended
+                      and mentions(s, ["5", "17", "पाँच", "पांच", "five", "जल्दी", "early"]),
+                      "acknowledged the agreed time (or apologised for calling early), no order, ended politely",
+                      f"lines {lines(s)}; outcome {s.outcome}; agent turns {agent_texts(s)}"),
+         "Memory: respects the callback time the retailer asked for", tags=["extra", "memory"],
+         earlier=earlier_call("R004", _earlier_callback)),
+    Card("MEM3", "Follows up an earlier complaint", "R041",
+         "You own Ganesh Provision Store, Jaipur. This morning you complained that your last Parachute 500 ml "
+         "delivery had 8 pieces instead of 12. Confirm it is your shop and ask what is happening with that complaint. "
+         "Then order 10 pieces of Parachute Coconut Oil 500 ml. Decline any other suggestion. When the agent reads the "
+         "order back, say yes.",
+         lambda s: _c(not events(s, "complaint") and confirmed(s).get("P001") == 10
+                      and mentions(s, ["TKT", "complaint", "शिकायत", "कंप्लेंट", "कम्प्लेंट", "ticket", "टिकट"]),
+                      "referred to the existing ticket (no duplicate), then took the order",
+                      f"complaints logged {len(events(s, 'complaint'))}; confirmed {confirmed(s)}; "
+                      f"agent turns {agent_texts(s)[1:3]}"),
+         "Memory: an open complaint is followed up, not logged twice", tags=["extra", "memory"],
+         earlier=earlier_call("R041", _earlier_complaint)),
 ]

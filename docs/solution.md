@@ -12,6 +12,7 @@ We built a working voice agent that calls a General Trade retailer and does what
 - checks the mapped distributor's stock before agreeing to anything;
 - suggests a bigger quantity once, with the shop's own numbers, when the retailer asks for too little to last until the next order;
 - makes one well-chosen cross-sell;
+- remembers earlier calls with the same shop: an order already placed is not pitched again, and an open complaint, the callback time they asked for, or an order left unconfirmed when a call dropped is followed up;
 - reads the order back and takes an explicit "yes";
 - writes a structured order record for the distributor's order system.
 
@@ -25,9 +26,9 @@ Three design choices matter most:
 
 Evidence:
 
-- 44 automated rule tests, all passing.
+- 53 automated rule tests, all passing.
 - 28 scenario calls (all 19 dataset scenarios plus nine extras), each graded by a deterministic check of the final call state: 28/28 passed, with the agent on the free Gemini models. Text-mode replies averaged 7.1 s per turn in that run because the free tier was overloaded that afternoon and requests failed over between models; the voice path the demo uses is the 0.9 s figure below.
-- Ten cards through the real audio path with synthesised retailer voices (the seven surprise cards covering all six surprise types, the Tamil retailer, and the upsell accepted and declined): 10/10 passed, with the agent's voice starting 0.9 s on average after the retailer's words were transcribed.
+- Thirteen cards through the real audio path with synthesised retailer voices (the seven surprise cards covering all six surprise types, the Tamil retailer, the upsell accepted and declined, and three calls to a shop that was called earlier the same day): 13/13 passed, with the agent's voice starting 0.9 s on average after the retailer's words were transcribed.
 
 The whole prototype runs on free API tiers.
 
@@ -49,6 +50,7 @@ At 5 lakh outlets a day the system needs about 4,500 concurrent call channels at
 | Order confirmation | Full read-back with total; confirmation accepted only for the latest read-back; stock re-validated at confirmation | CS04, CS17 |
 | Structured output | JSON order record: order id, retailer, distributor, lines, billing prices, totals, confirmation evidence (the retailer's own words), change log | `outputs/orders/` |
 | Exception handling | Callback scheduling, complaint ticket and escalation, human hand-off, DNC, discount requests logged (never granted), market insights captured | CS02, CS06, CS08–CS10, CS16, CS19 |
+| Memory of earlier calls | Each call starts from the shop's saved call records: items ordered earlier this cycle are not pitched again, a declined upsell is not repeated, and code picks the one thing to mention first (an order on its way, an open ticket, the agreed callback time, an order left unconfirmed). Released to the agent only after the identity check. | Call brief tab → *Earlier calls*; queue badges; MEM1–MEM3 |
 
 ## 3. Product and technology architecture
 
@@ -62,7 +64,7 @@ At 5 lakh outlets a day the system needs about 4,500 concurrent call channels at
 | Language model | Gemini Live for voice; a free-tier failover pool (Gemini 3.5 Flash-Lite, Gemma 4, other Flash models; NVIDIA when a key is added) for the cascaded and text modes; Groq's free gpt-oss plays the simulated retailer in tests | Paid tier with provisioned throughput in an Indian region; a second provider as a hot standby |
 | Conversation logic | System prompt (persona, call flow, hard rules) plus 13 tools; all state lives in a call session object | Same code, with session state in Redis |
 | Recommendation engine | Deterministic planner over the Excel data (Section 4) | Nightly batch on DMS/SFA data, with a learning loop from call outcomes |
-| Data integration | Excel workbook → in-memory store; call and order JSON files | DMS/SFA APIs for live stock and order push; event stream to the data platform |
+| Data integration | Excel workbook → in-memory store; call and order JSON files, which are also the agent's memory of earlier calls | DMS/SFA APIs for live stock and order push; event stream to the data platform |
 
 ### 3.2 How a call works
 
@@ -100,9 +102,9 @@ The model sees only tools; it never computes stock, prices or totals itself. The
 
 ### 3.4 Testing
 
-- **Rule tests (44, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, the clear-yes check, the one-time upsell, DNC, the as-of date, callback dates, opening lines in every language, salutations, the failover pool and the demo reset. Nine of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, an add said twice around the tool is dropped while new words and corrections still play, a tool called mid-sentence is never held back, and a confirmation in the same breath as the read-back is refused while one after the retailer's yes goes through.
+- **Rule tests (53, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, the clear-yes check, the one-time upsell, memory of earlier calls (orders, callbacks, tickets, declined upsells, DNC after a restart), DNC, the as-of date, callback dates, opening lines in every language, salutations, the failover pool and the demo reset. Nine of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, an add said twice around the tool is dropped while new words and corrections still play, a tool called mid-sentence is never held back, and a confirmation in the same breath as the read-back is refused while one after the retailer's yes goes through.
 - **Scenario harness.** A second language model (gpt-oss-120b on Groq's free tier, so the Gemini quota goes to the agent under test) plays the retailer from a short brief for each card. The cards are all 19 Call_Scenarios, a "refuses but agrees to a callback" card from the surprise list, the brief's sample call, four everyday-talk cards ("same as last time", "aadha darjan", a price question, romanized Hinglish), a retailer who speaks only Tamil, and two upsell cards (accepted, declined). Each call is graded by a deterministic check of the final state, for example "confirmed P001 = 8 and P006 = 5 and the last two agent turns contain no Devanagari" for the language switch.
-- **Voice-path regression.** Ten cards (the surprise set, the Tamil retailer and both upsell cards) are run through the real Gemini Live relay. The simulated retailer's lines are synthesised as speech (a neural voice for each line's language: Hindi, Indian English, Tamil and others) and streamed as microphone audio. This tests speech recognition, turn-taking and the voice model, not only the reasoning.
+- **Voice-path regression.** Thirteen cards (the surprise set, the Tamil retailer, both upsell cards and three memory cards) are run through the real Gemini Live relay. Each memory card first saves a scripted earlier call with the shop (an order, a request to call after 5 PM, a complaint), then checks that the next call follows it up: the order is mentioned and not pitched again, the agreed time is kept, the existing ticket is quoted instead of a new one being logged. The simulated retailer's lines are synthesised as speech (a neural voice for each line's language: Hindi, Indian English, Tamil and others) and streamed as microphone audio. This tests speech recognition, turn-taking and the voice model, not only the reasoning.
 
 Results are in `docs/scenario_results.md` and `docs/scenario_results_live.md`, with full transcripts.
 
@@ -177,13 +179,26 @@ For the 97 callable retailers today, the planner produces a validated cross-sell
 | Question it cannot answer | Promises a follow-up from the sales team; never makes something up |
 | "Don't call me again" | Records DNC immediately, apologises and ends the call |
 
+### 4.6 What the agent remembers between calls
+
+Every finished call is saved, and the next call to the same shop starts from those records, the way a regular salesman remembers a shop:
+
+- **An order placed earlier this cycle** is on its way: those items leave the recommendation and are not pitched again (the retailer can still ask for more).
+- **An upsell the shop declined** is not offered again this cycle.
+- **A callback time the shop asked for** stands until a call comes at or after that time, or an order is placed. Calling before it, the agent apologises and keeps the agreed time; at or after it, it says it is calling back as asked. The console warns when a call is placed early.
+- **An open complaint ticket** is quoted back, and the same problem is not logged twice.
+- **An order left unconfirmed when a call dropped** is offered again; it still needs the read-back and a yes.
+- **A do-not-call request** holds after a restart.
+
+Code chooses the one thing the agent mentions first. Left to itself, the voice model only said "thanks for your previous order"; given the fact, it said "आपका जो ऑर्डर आज सुबह Saffola Oats और Nihar Oil का लगा था, वो रास्ते में है". The memory is part of the brief, so it is released only after the identity check. In production it would come from the CRM's call history rather than local files.
+
 ## 5. Business impact
 
 | Lever | Mechanism | Evidence / estimate |
 |---|---|---|
 | Retailer engagement | Every eligible outlet is called every cycle, inside its own calling window and in its own language, with a conversation about *its* shelf | 97 of 100 retailers callable today; 40% prefer 17:00–19:00, when human teams are thinnest |
 | Calling productivity | Capacity no longer depends on headcount; concurrency is a configuration setting | 5 lakh calls/day ≈ 8,300 telecallers at 60 connected calls/day; the AI needs ~4,500 concurrent channels at peak |
-| Order conversion | Callbacks are honoured at the requested time; due SKUs are known before the call; stock-outs are avoided before they happen | Callback, complaint and DNC paths built and tested |
+| Order conversion | Callbacks are honoured at the requested time; due SKUs are known before the call; stock-outs are avoided before they happen | Callback, complaint and DNC paths built and tested; the next call follows them up (Section 4.6) |
 | Average order value | Core basket sized to cover the next cycle, a one-time upsell when the retailer under-orders against their own sales, "also due" items and a cross-sell in every call | Cross-sell ≈ ₹590 per call at trial quantity (≈ 10% of the median typical order of ₹6,118) |
 | Assortment penetration | Validated cross-sell from peer penetration and brand gaps, not from noisy labels | Validated cross-sells for 97 of 97 callable retailers today |
 | Cost per order | ≈ ₹4.7 per connected AI call (₹3.1 voice model + ₹1.1 telephony + ₹0.5 infrastructure) vs ≈ ₹16 for a human call | At 60% conversion: ≈ ₹8 per order vs ≈ ₹27 |
@@ -255,7 +270,7 @@ DMS/SFA sales, stock ──► Planner ──►   Campaign service ─► Diall
 ## 7. Roadmap: from prototype to production
 
 1. **Telephony.** Connect a SIP trunk to the existing media relay. It already speaks the same audio format a telephony stream uses: PCM, which needs resampling from 8 kHz for PSTN. Add voicemail and no-answer detection, and warm transfer to a human for escalations.
-2. **Live data.** Read stock from the distributor's DMS at call time, push orders with idempotent ids, and receive delivery confirmations back.
+2. **Live data.** Read stock from the distributor's DMS at call time, push orders with idempotent ids, and receive delivery confirmations back. Read each shop's call history from the CRM as the agent's memory (the prototype reads its own saved calls), and reserve stock for confirmed orders so two shops on one distributor cannot be promised the same units.
 3. **Regional languages.** 69 of the 97 callable retailers prefer Tamil, Marathi, Telugu, Gujarati, Bengali, Kannada, Malayalam, Odia or Assamese. The prototype already opens in each of them and continues in it: the voice model spoke every opening line back word for word, and a full Tamil call (identity, history, order, cross-sell, read-back, confirmation) ran end to end. Production needs native-speaker review of each language, local salutation rules, and the scenario suite passed in each language.
 4. **Learning loop.** Feed call outcomes back to the planner: accepted versus suggested quantities (already logged as `upsell_offered` / `upsell_accepted`), cross-sell acceptance by signal, best time to call. Then A/B test recommendation policies.
 5. **Quality and safety.** Automatically score every call (order accuracy, rule violations, sentiment), with human review of a sample. Add red-team scenarios to the suite and gate every prompt or model change on it.

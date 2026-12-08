@@ -10,6 +10,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 
 from .data import DataStore, HistoryRow, Product, Retailer
+from .memory import recall
 
 LEAD_TIME_DAYS = 2          # distributor delivery after order
 SAFETY_FACTOR = 1.10        # 10% buffer on the order-up-to level
@@ -85,6 +86,14 @@ class CallBrief:
     core_value: int = 0
     priority_score: float = 0.0
     priority_reason: str = ""
+    # memory of earlier calls with this shop (app/memory.py)
+    earlier_calls: list[dict] = field(default_factory=list)      # newest first
+    already_ordered: list[dict] = field(default_factory=list)    # ordered through an earlier call this cycle
+    declined_upsells: list[str] = field(default_factory=list)    # sku_ids: not offered again this cycle
+    pending_callback: dict | None = None
+    dnc_requested: bool = False
+    memory_note: str = ""                                       # short queue badge
+    memory_detail: str = ""                                     # one line: what earlier calls left open
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -137,8 +146,9 @@ def _intro_qty(store: DataStore, sku: str, peers: list[Retailer]) -> int:
     return max(2, min(6, math.ceil(base / 2)))   # trial quantity: half of what peers usually take, 2-6 units
 
 
-def _pick_cross_sell(store: DataStore, r: Retailer, hist: dict[str, HistoryRow]) -> tuple[CrossSell | None, str]:
-    bought = set(hist)
+def _pick_cross_sell(store: DataStore, r: Retailer, hist: dict[str, HistoryRow],
+                     also_bought: set[str] = frozenset()) -> tuple[CrossSell | None, str]:
+    bought = set(hist) | set(also_bought)
     peers = _peers(store, r)
     pen = _penetration(store, peers)
     label = r.cross_sell_label
@@ -205,11 +215,15 @@ def _pick_cross_sell(store: DataStore, r: Retailer, hist: dict[str, HistoryRow])
                      reason=reason, pitch_hint=pitch, source=source), check
 
 
-def build_brief(store: DataStore, retailer_id: str) -> CallBrief:
+def build_brief(store: DataStore, retailer_id: str, earlier: list[dict] | None = None) -> CallBrief:
+    """earlier: this shop's saved call records, oldest first (app/memory.load_calls)."""
     r = store.retailer(retailer_id)
     hist = store.history_for(retailer_id)
+    mem = recall(earlier or [], store.products, store.as_of, r.purchase_frequency_days)
     recos, unavailable = [], []
     for sku, h in hist.items():
+        if sku in mem.ordered:      # ordered through an earlier call this cycle: on its way, not pitched again
+            continue
         p = store.products[sku]
         st = store.stock_for(retailer_id, sku)
         if st.available == 0:
@@ -228,8 +242,9 @@ def build_brief(store: DataStore, retailer_id: str) -> CallBrief:
             total += rec.line_value
         else:
             also.append(rec)
-    cross, check = _pick_cross_sell(store, r, hist)
-    last_order_days = min((h.days_since for h in hist.values()), default=999)
+    cross, check = _pick_cross_sell(store, r, hist, set(mem.ordered))
+    last_order_days = min([h.days_since for h in hist.values()] + [o["days_ago"] for o in mem.ordered.values()],
+                          default=999)
 
     overdue = last_order_days / max(r.purchase_frequency_days, 1)
     urgency = 1.0 if overdue >= 1 else 0.6 + 0.4 * overdue
@@ -246,6 +261,9 @@ def build_brief(store: DataStore, retailer_id: str) -> CallBrief:
         typical_order_value=r.typical_order_value, core=core, also_due=also, unavailable_usuals=unavailable,
         cross_sell=cross, cross_sell_label=r.cross_sell_label, cross_sell_label_check=check,
         core_value=total, priority_score=priority, priority_reason=why,
+        earlier_calls=mem.earlier_calls, already_ordered=list(mem.ordered.values()),
+        declined_upsells=sorted(mem.declined_upsells), pending_callback=mem.pending_callback,
+        dnc_requested=mem.dnc_requested, memory_note=mem.note, memory_detail=mem.detail,
     )
 
 
@@ -261,24 +279,34 @@ class QueueEntry:
     priority_score: float
     core_value: int
     due_skus: int
+    badge: str = ""          # DNC / memory of earlier calls (Ordered, Callback Mon 17:30, Complaint ...)
 
 
-def build_queue(store: DataStore) -> list[QueueEntry]:
-    """Today's dialling plan. DNC retailers are excluded before any call is attempted."""
+def build_queue(store: DataStore, calls: dict[str, list[dict]] | None = None) -> list[QueueEntry]:
+    """Today's dialling plan. DNC retailers are excluded before any call is attempted.
+
+    calls: saved call records by retailer (app/memory.load_calls), so earlier calls shape the plan."""
+    calls = calls or {}
     out = []
     for rid, r in store.retailers.items():
         if r.do_not_call:
             out.append(QueueEntry(rid, r.name, r.city, r.language, r.calling_window, "skip",
-                                  "Do-Not-Call flag set - never dialled", 0, 0, 0))
+                                  "Do-Not-Call flag set - never dialled", 0, 0, 0, "DNC"))
             continue
-        b = build_brief(store, rid)
+        b = build_brief(store, rid, calls.get(rid))
+        if b.dnc_requested:
+            out.append(QueueEntry(rid, r.name, r.city, r.language, r.calling_window, "skip",
+                                  "Asked not to be called again in an earlier call - never dialled", 0, 0, 0, "DNC"))
+            continue
+        memo = f"{b.memory_detail}; " if b.memory_detail else ""
         due = len(b.core) + len(b.also_due)
         if due == 0:
             out.append(QueueEntry(rid, r.name, r.city, r.language, r.calling_window, "skip",
-                                  "Nothing due this cycle", 0, 0, 0))
+                                  f"{memo}nothing due this cycle", 0, 0, 0, b.memory_note or "Nothing due"))
             continue
         out.append(QueueEntry(rid, r.name, r.city, r.language, r.calling_window, "call",
-                              b.priority_reason, b.priority_score, b.core_value, due))
+                              memo + b.priority_reason, b.priority_score, b.core_value, due, b.memory_note))
     # call order: by calling-window start, then highest priority first inside the window
     out.sort(key=lambda e: (e.action != "call", store.retailers[e.retailer_id].window[0], -e.priority_score))
     return out
+

@@ -5,8 +5,10 @@
     .venv/bin/python run_scenarios.py --surprise      # the live-demo surprise set
     .venv/bin/python run_scenarios.py --live --surprise   # same cards through the real voice path (Gemini Live):
                                                           # the retailer's lines are synthesised speech streamed as mic audio
+    .venv/bin/python run_scenarios.py --live MEM1 --merge=<stamp>   # add/replace cards in an earlier run's report
 
-Writes outputs/scenario_runs/<stamp>/ (one JSON per call) and docs/scenario_results.md (or _live.md).
+Writes outputs/scenario_runs/<stamp>/<card>/calls/ (one folder per card, so each card starts with no earlier calls
+unless it seeds some), outputs/scenario_runs/<stamp>/results.json and docs/scenario_results.md (or _live.md).
 """
 from __future__ import annotations
 
@@ -212,18 +214,35 @@ def main(argv: list[str]):
     ids = {x for x in argv if not x.startswith("--")}
     cards = [c for c in CARDS if (not ids or c.id in ids) and ("--surprise" not in argv or "surprise" in c.tags)]
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    session_mod.OUTPUT_DIR = ROOT / "outputs" / "scenario_runs" / stamp   # keep QA calls out of the live dashboard
+    runs = ROOT / "outputs" / "scenario_runs"           # keep QA calls out of the live dashboard
+    run_dir = runs / stamp
+    merge = next((a.split("=", 1)[1] for a in argv if a.startswith("--merge=")), None)
+    if merge:     # an earlier run's report (report.json when that run was itself merged)
+        base = json.loads(next(f for f in (runs / merge / "report.json", runs / merge / "results.json") if f.exists()).read_text())
+        for b in base:
+            b.setdefault("run", merge)
+    else:
+        base = []
     results = []
     live = "--live" in argv
     for c in cards:
+        # Each card is its own shop history: no earlier calls (as the Call_Scenarios sheet assumes) unless it seeds some.
+        session_mod.OUTPUT_DIR = run_dir / c.id
+        if c.earlier:
+            c.earlier(get_store())
         t = time.time()
         r = asyncio.run(run_card_live(c)) if "--live" in argv else run_card(c)
+        r["run"] = stamp
         results.append(r)
         print(f"{'PASS' if r['passed'] else 'FAIL'}  {c.id:5} {c.name:32} {r['turns']:>2} turns  "
               f"{r['avg_latency_s']}s/turn  {time.time() - t:5.1f}s  {str(r['detail'])[:200]}", flush=True)
-        (session_mod.OUTPUT_DIR).mkdir(parents=True, exist_ok=True)      # written after every card
-        (session_mod.OUTPUT_DIR / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False))
-        write_report(results, stamp, live)
+        run_dir.mkdir(parents=True, exist_ok=True)      # written after every card
+        (run_dir / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False))
+        new = {x["id"]: x for x in results}
+        report = [new.pop(b["id"], b) for b in base] + list(new.values())   # replace re-run cards, append new ones
+        if merge:
+            (run_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+        write_report(report, stamp, live)
     print(f"\n{sum(r['passed'] for r in results)}/{len(results)} passed - report: docs/scenario_results{'_live' if live else ''}.md")
 
 
@@ -233,8 +252,13 @@ def write_report(results: list[dict], stamp: str, live: bool = False):
            "microphone audio into the same Gemini Live relay the browser uses, so speech recognition, turn-taking and "
            "the voice model are all exercised." if live else
            "The conversation runs in text through the same agent, tools and rules as the voice modes.")
+    by_run: dict[str, list[str]] = {}
+    for r in results:
+        by_run.setdefault(r.get("run", stamp), []).append(r["id"])
+    runs = (f"Run {stamp}" if len(by_run) == 1 else
+            "Runs " + "; ".join(f"{k} ({', '.join(v)})" for k, v in sorted(by_run.items())))
     md = [f"# Scenario test results{' - live voice path' if live else ''}\n",
-          f"Run {stamp}. A language model ({', '.join(sorted(SIM_USED)) or 'free tier'}) plays the retailer from a short brief per scenario. {how} Each call is graded "
+          f"{runs}. A language model ({', '.join(sorted(SIM_USED)) or 'free tier'}) plays the retailer from a short brief per scenario. {how} Each call is graded "
           f"by a deterministic check of the final call state (order lines, events, outcome) against the Pass_Criteria "
           f"of the Call_Scenarios sheet.\n",
           f"**{sum(r['passed'] for r in results)}/{len(results)} passed.**"

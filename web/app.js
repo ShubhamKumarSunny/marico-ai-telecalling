@@ -37,17 +37,17 @@ async function loadOutputs() {
     <td class="n">${c.order_value_inr ? inr(c.order_value_inr) : "–"}</td></tr>`).join("") + "</table>"
     : `<div class="empty-hint">No calls yet.</div>`) +
     `<p class="why">Each call is saved as JSON in <code>outputs/calls/</code>; confirmed orders in <code>outputs/orders/</code> for the distributor's order system.</p>` +
-    (o.calls.length ? `<button class="btn small" id="reset-demo" title="Moves saved calls to outputs/archive/ - nothing is deleted">Start a clean demo</button>` : "");
+    (o.calls.length ? `<button class="btn small" id="reset-demo" title="Moves saved calls to outputs/archive/ - nothing is deleted. The agent forgets those calls.">Start a clean demo</button>` : "");
   const rb = $("#reset-demo");
   if (rb) rb.onclick = resetDemo;
 }
 async function resetDemo() {
   if (S.call && !S.call.ended) return flash("Hang up the current call first.", "bad");
-  if (!confirm("Archive all saved calls and orders so the counters start at zero?\nThey are moved to outputs/archive/, not deleted.")) return;
+  if (!confirm("Archive all saved calls and orders so the counters start at zero?\nThey are moved to outputs/archive/, not deleted, and the agent forgets them.")) return;
   try {
     const d = await api("/api/reset", { method: "POST" });
     flash(`Archived ${d.archived_calls} calls to ${d.archive}. Counters start at zero.`, "ok");
-    await loadOutputs();
+    await Promise.all([loadOutputs(), loadQueue(), refreshBrief()]);
   } catch (e) { flash(e.message, "bad"); }
 }
 function outcomePill(o) {
@@ -70,9 +70,16 @@ function renderQueue() {
   $("#queue-count").textContent = `${calls} to call · ${S.queue.length - calls} blocked`;
   $("#queue").innerHTML = rows.map((q, i) => `<li data-id="${q.retailer_id}" class="${q.action === "skip" ? "skip" : ""} ${S.selected === q.retailer_id ? "sel" : ""}" title="${esc(q.reason)}">
       <div class="q-name">${esc(q.retailer_name)} <span class="muted small">${q.retailer_id}</span></div>
-      <div class="q-val">${q.action === "skip" ? '<span class="pill bad">DNC</span>' : inr(q.core_value)}</div>
+      <div class="q-val">${q.action === "skip" ? badge(q.badge) : inr(q.core_value)}</div>
       <div class="q-meta">${esc(q.city)} · ${q.language} · ${q.calling_window}</div>
-      <div class="q-meta" style="grid-column:2;text-align:right">${q.action === "call" ? q.due_skus + " due" : ""}</div></li>`).join("");
+      <div class="q-meta" style="grid-column:2;text-align:right">${q.action === "call" ? (q.badge ? badge(q.badge) + " " : "") + q.due_skus + " due" : ""}</div></li>`).join("");
+}
+
+// Queue badge: DNC, or what earlier calls with the shop left (Ordered, Callback Mon 17:30, Complaint, ...)
+function badge(b) {
+  const cls = b === "DNC" || b === "Opted out" ? "bad" : b === "Ordered" ? "ok" : b.startsWith("Callback") ? "info" :
+    b === "Complaint" || b === "Call dropped" ? "warn" : "";
+  return b ? `<span class="pill ${cls}">${esc(b)}</span>` : "";
 }
 
 /* ---------------- retailer + brief ---------------- */
@@ -118,6 +125,9 @@ function renderBrief() {
     <div class="lock ${unlocked ? "unlocked" : "locked"}">${unlocked ? "🔓 Identity verified - the agent can see this brief." :
       "🔒 Planner view. The agent receives this only after the person on the line confirms the shop."}</div>
     <h3>Why call now</h3><div class="why">${esc(b.priority_reason)}. Priority score ${b.priority_score}.</div>
+    ${(b.earlier_calls || []).length ? `<h3>Earlier calls with this shop (the agent remembers these)</h3>` +
+      b.earlier_calls.map(memoryCard).join("") + (b.already_ordered.length ? `<div class="why">Already ordered this cycle, not pitched again: ${
+      b.already_ordered.map((o) => `${esc(o.product)} × ${o.qty}`).join(", ")}</div>` : "") : ""}
     <h3>Lead with (core basket ${inr(b.core_value)} vs usual ${inr(b.typical_order_value)})</h3>
     <table class="t"><tr><th>SKU</th><th class="n">Last</th><th class="n">Avg/mo</th><th class="n">Suggest</th><th class="n">Dist. stock</th></tr>
       ${b.core.map(recRow).join("")}</table>
@@ -129,6 +139,23 @@ function renderBrief() {
     ${cs ? `<div class="card xsell"><div class="h">${esc(cs.product)} ${esc(cs.pack_size)} <span class="pill ok">trial ${cs.suggested_qty}</span>
       <span class="pill">${esc(cs.source)}</span></div><div class="b">${esc(cs.reason)}. ${esc(cs.pitch_hint)}</div></div>` : `<div class="why">None in stock that fits.</div>`}
     <div class="why"><b>Label “${esc(b.cross_sell_label)}”:</b> ${esc(b.cross_sell_label_check)}</div>`;
+}
+
+function memoryCard(c) {
+  const items = (xs) => xs.map((i) => `${esc(i.product)} × ${i.qty}`).join(", ");
+  const bits = [];
+  if (c.reached_wrong_person) bits.push("Reached someone who said this is not the shop.");
+  if (c.order_placed) bits.push(`<b>Order ${esc(c.order_placed.order_id)}:</b> ${items(c.order_placed.items)} · ${inr(c.order_placed.value_inr)}`);
+  if (c.left_unconfirmed) bits.push(`<b>Dropped before confirming:</b> ${items(c.left_unconfirmed)}`);
+  (c.complaints || []).forEach((k) => bits.push(`<b>Complaint ${esc(k.ticket_id)}:</b> ${esc(k.issue)}`));
+  if (c.callback_requested_for) bits.push(`<b>Asked to be called back:</b> ${esc(c.callback_requested_for)}`);
+  (c.upsell_declined || []).forEach((u) => bits.push(`<b>Declined upsell:</b> ${esc(u.product)} ${u.asked} → ${u.suggested} (not offered again)`));
+  (c.escalated || []).forEach((e) => bits.push(`<b>Escalated:</b> ${esc(e)}`));
+  (c.notes || []).forEach((n) => bits.push(esc(n)));
+  if (c.asked_not_to_be_called) bits.push("<b>Asked not to be called again.</b>");
+  if (c.agent_summary) bits.push(`<span class="muted">${esc(c.agent_summary)}</span>`);
+  return `<div class="card"><div class="h">${outcomePill(c.outcome)}<span class="muted small">${esc(c.when)}</span></div>
+    <div class="b">${bits.join("<br>")}</div></div>`;
 }
 
 /* ---------------- right panels ---------------- */
@@ -212,7 +239,13 @@ async function hangup() {
 function endUi() {
   setInputs(false); setStatus("", "Call ended");
   addSystem(`Call ended · ${(S.call.outcome || "").replace(/_/g, " ")}`);
-  renderRetailer(); renderOrder(); renderEvents(); loadOutputs();
+  renderRetailer(); renderOrder(); renderEvents(); loadOutputs(); loadQueue(); refreshBrief();
+}
+async function refreshBrief() {   // the call just saved is now part of the shop's memory
+  const rid = S.retailer?.retailer_id;
+  if (!rid) return;
+  const d = await api(`/api/retailers/${rid}`);
+  if (S.retailer?.retailer_id === rid) { S.brief = d.brief; renderBrief(); }
 }
 
 /* ---------------- transcript rendering ---------------- */
