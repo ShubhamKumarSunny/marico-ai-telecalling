@@ -65,7 +65,7 @@ The language model talks and decides what to do next. Every fact and every commi
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q                  # 40 deterministic tests of the rules above
+.venv/bin/python -m pytest -q                  # 41 deterministic tests of the rules above
 .venv/bin/python run_scenarios.py              # all scenario cards end-to-end with a simulated retailer
 .venv/bin/python run_scenarios.py --surprise   # the live-demo surprises (out-of-stock, quantity change, language switch, complaint, boxes, correction, refusal)
 ```

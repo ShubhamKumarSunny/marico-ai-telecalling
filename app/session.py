@@ -161,7 +161,8 @@ class CallSession:
         self.lines: dict[str, OrderLine] = {}
         self.version = 0
         self.readback_version = -1
-        self.heard_since_readback = ""   # the retailer's own words since the latest read-back (code judges the yes)
+        self.heard_since_readback = ""   # the retailer's latest answer since the read-back (code judges the yes)
+        self._agent_spoke = False
         self.order_status = "none"          # none | draft | awaiting_confirmation | confirmed | abandoned
         self.order_record: dict | None = None
         self.changes: list[dict] = []
@@ -178,6 +179,8 @@ class CallSession:
 
     def log(self, role: str, text: str):
         self.transcript.append({"role": role, "text": text, "at": self._now()})
+        if role == "agent":
+            self._agent_spoke = True
 
     def _event(self, type_: str, **data) -> dict:
         ev = Event(type_, self._now(), data)
@@ -284,7 +287,8 @@ class CallSession:
         self.order_status = "draft" if self.lines else "none"
         self.changes.append({"at": self._now(), "action": "remove", "sku_id": sku_id,
                              "from": prev.quantity_units, "to": 0})
-        return {"ok": True, "cart": self.cart()}
+        return {"ok": True, "removed": f"{prev.product_name} {prev.pack_size}", "cart": self.cart(),
+                "instruction": f"Tell the retailer plainly that {prev.product_name} {prev.pack_size} is removed."}
 
     def read_back(self) -> dict:
         self._require_verified()
@@ -301,6 +305,8 @@ class CallSession:
     def hear(self, text: str):
         """What the retailer said, as it arrives (speech transcription or a typed line). confirm() judges the yes
         on these words, never on the model's account of them."""
+        if self._agent_spoke:               # a new answer: judge it on its own, not with what came before
+            self.heard_since_readback, self._agent_spoke = "", False
         self.heard_since_readback += text
 
     def note_guard(self, reason: str):

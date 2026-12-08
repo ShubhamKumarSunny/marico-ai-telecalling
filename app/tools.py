@@ -48,7 +48,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
     },
     {
         "name": "remove_order_item",
-        "description": "Remove a SKU from the order.",
+        "description": "Remove a SKU from the order - only when the retailer asks to drop that item. Never to make "
+                       "room for a new item (new items are added alongside), and never because they said 'no other "
+                       "items'. Tell them clearly which item was removed.",
         "parameters": {"type": "object", "properties": {"sku_id": {"type": "string"}}, "required": ["sku_id"]},
     },
     {

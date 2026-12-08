@@ -149,7 +149,7 @@ async def _agent_finished(ws: PipeWS) -> str:
     ev = await _agent_turn(ws)
     while ev == "turn_complete":
         try:
-            d = await asyncio.wait_for(ws.outbox.get(), max(0.0, ws.play_until - time.time()) + 0.6)
+            d = await asyncio.wait_for(ws.outbox.get(), max(0.0, ws.play_until - time.time()) + 1.0)
         except asyncio.TimeoutError:
             return "turn_complete"
         if d["type"] in ("ended", "_closed"):

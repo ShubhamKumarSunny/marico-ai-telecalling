@@ -24,7 +24,7 @@ Three design choices matter most:
 
 Evidence:
 
-- 40 automated rule tests, all passing.
+- 41 automated rule tests, all passing.
 - 26 scenario calls (all 19 dataset scenarios plus seven extras), each graded by a deterministic check of the final call state: [[TEXT_RESULT]].
 - The surprise scenarios (seven cards covering all six surprise types), also run through the real audio path with synthesised retailer voices: [[LIVE_RESULT]].
 
@@ -99,7 +99,7 @@ The model sees only tools; it never computes stock, prices or totals itself. The
 
 ### 3.4 Testing
 
-- **Rule tests (40, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, the clear-yes check, DNC, the as-of date, callback dates, opening lines in every language, salutations, the failover pool and the demo reset. Nine of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, an add said twice around the tool is dropped while new words and corrections still play, a tool called mid-sentence is never held back, and a confirmation in the same breath as the read-back is refused while one after the retailer's yes goes through.
+- **Rule tests (41, pytest)** cover each guard rail and scenario rule directly: stock caps, unit refusal, read-back gate, the clear-yes check, DNC, the as-of date, callback dates, opening lines in every language, salutations, the failover pool and the demo reset. Nine of them drive the voice relay with a scripted stand-in for the model: an unrecorded "noted" gets corrected, a real add does not, a repeated reply is dropped, an add said twice around the tool is dropped while new words and corrections still play, a tool called mid-sentence is never held back, and a confirmation in the same breath as the read-back is refused while one after the retailer's yes goes through.
 - **Scenario harness.** A second language model (gpt-oss-120b on Groq's free tier, so the Gemini quota goes to the agent under test) plays the retailer from a short brief for each card. The cards are all 19 Call_Scenarios, a "refuses but agrees to a callback" card from the surprise list, the brief's sample call, four everyday-talk cards ("same as last time", "aadha darjan", a price question, romanized Hinglish) and a retailer who speaks only Tamil. Each call is graded by a deterministic check of the final state, for example "confirmed P001 = 8 and P006 = 5 and the last two agent turns contain no Devanagari" for the language switch.
 - **Voice-path regression.** The same cards are run through the real Gemini Live relay. The simulated retailer's lines are synthesised as speech (a neural voice for each line's language: Hindi, Indian English, Tamil and others) and streamed as microphone audio. This tests speech recognition, turn-taking and the voice model, not only the reasoning.
 

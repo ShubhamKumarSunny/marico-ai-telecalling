@@ -274,3 +274,17 @@ def test_confirm_judges_the_retailers_words_not_the_models(store):
     s.hear("हाँ जी, confirm कर दो। ")                # a fresh answer is judged on its own
     assert run_tool(s, "confirm_order", {"retailer_words": "yes"})["ok"]
     assert s.order_record["confirmation_evidence"]["retailer_words"] == "हाँ जी, confirm कर दो।"
+
+
+def test_each_answer_after_the_read_back_is_judged_on_its_own(store):
+    """CS17 voice run: "नहीं, बस वही चार पैक" (to "anything else?") and then "हाँ, पक्का कर दो" were judged together,
+    so the "no" spoiled the yes. Only the retailer's latest answer counts."""
+    s = verified(store)
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 4, "unit": "pieces"})
+    run_tool(s, "read_back_order", {})
+    s.log("agent", "Parachute 500 ml के 4 पीस। और कुछ?")
+    s.hear("नहीं, बस वही चार पैक ही चाहिए। ")
+    s.log("agent", "ठीक है, confirm कर दूँ?")
+    s.hear("हाँ, ठीक है, पक्का कर दीजिए। ")
+    assert run_tool(s, "confirm_order", {"retailer_words": "haan"})["ok"]
+    assert s.order_record["confirmation_evidence"]["retailer_words"] == "हाँ, ठीक है, पक्का कर दीजिए।"
