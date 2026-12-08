@@ -80,8 +80,10 @@ overloaded is benched for exactly as long as the provider asks. Defaults, from m
 `gemini-3.5-flash-lite` first (about 1.5 s per request, 15 requests/min), then Gemma 4 and the other flash models.
 The larger flash models are limited to 20 requests a day.
 
-Optional extra free capacity: put a `GROQ_API_KEY` (console.groq.com) or `NVIDIA_API_KEY` (build.nvidia.com) in `.env`
-and those models join the pool through an OpenAI-compatible adapter. No other change is needed.
+Optional: a free `GROQ_API_KEY` (console.groq.com) makes Groq's gpt-oss and Qwen models play the simulated retailer in
+`run_scenarios.py`, so the Gemini quota goes to the agent under test. Groq is not used as the agent: its free tier
+allows 8K tokens a minute and one agent request is about 3.5K, so a call stalls by its second turn. An
+`NVIDIA_API_KEY` (build.nvidia.com) adds Llama 3.3 70B to the agent pool through the same OpenAI-compatible adapter.
 `GET /api/models` shows the pool and which models are currently benched.
 
 ## Repository map

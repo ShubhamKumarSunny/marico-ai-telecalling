@@ -45,7 +45,10 @@ PROVIDERS = {
     "nvidia": ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
 }
-DEFAULT_COMPAT_MODELS = "groq:openai/gpt-oss-120b,groq:llama-3.3-70b-versatile,nvidia:meta/llama-3.3-70b-instruct"
+# Groq is not in the agent pool by default: measured Dec 2026, its free tier allows 8K tokens/min per model and
+# one agent request is ~3.5K tokens (cached tokens still count), so a call is rate-limited by its second turn.
+# Groq plays the simulated retailer in run_scenarios.py instead. Opt in with COMPAT_MODELS="groq:openai/gpt-oss-120b".
+DEFAULT_COMPAT_MODELS = "nvidia:meta/llama-3.3-70b-instruct"
 
 
 def api_key() -> str:

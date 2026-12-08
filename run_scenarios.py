@@ -22,14 +22,20 @@ from pathlib import Path
 from google.genai import types
 
 from app import session as session_mod
-from app.agent import TextAgent, generate
+from app.agent import TextAgent, _available, generate
 from app.data import get_store
 from app.live import LIVE_MODEL, relay
 from app.session import CallSession
 from tests.scenarios import CARDS, Card
 
 ROOT = Path(__file__).resolve().parent
-SIM_MODELS = [m.strip() for m in os.getenv("SIM_MODELS", "gemini-3.5-flash-lite,gemma-4-26b-a4b-it,gemma-4-31b-it").split(",")]
+# The simulated retailer runs on Groq when GROQ_API_KEY is set, so the free Gemini quota goes to the agent under test.
+SIM_DEFAULT = ("groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,groq:openai/gpt-oss-20b,"
+               "gemini-3.5-flash-lite,gemma-4-26b-a4b-it,gemma-4-31b-it")
+SIM_MODELS = [m for m in (x.strip() for x in os.getenv("SIM_MODELS", SIM_DEFAULT).split(",")) if m and _available(m)]
+# The agent under test stays on the Gemini models the demo uses: no silent failover to another provider.
+os.environ.setdefault("COMPAT_MODELS", "")
+SIM_USED: set[str] = set()
 
 SIM_RULES = """You are role-playing a small Indian kirana shop owner who has just picked up a phone call from a Marico sales agent.
 Stay in character. Reply with ONLY the words you say on the phone - one short sentence (max ~20 words), no stage directions, no quotes.
@@ -46,7 +52,8 @@ def sim_reply(card: Card, transcript: list[dict]) -> str:
     convo = "\n".join(f"{'AGENT' if m['role'] == 'agent' else 'YOU'}: {m['text']}" for m in transcript)
     prompt = f"{SIM_RULES}{card.persona}\n\nCALL SO FAR:\n{convo}\n\nYOU:"
     cfg = types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_level="MINIMAL"))
-    r, _ = generate(SIM_MODELS, prompt, cfg)
+    r, model = generate(SIM_MODELS, prompt, cfg)
+    SIM_USED.add(model.split(":", 1)[-1])
     return (r.text or "").strip().strip('"')
 
 
@@ -220,12 +227,12 @@ def main(argv: list[str]):
 
 def write_report(results: list[dict], stamp: str, live: bool = False):
     lat = [r["avg_latency_s"] for r in results if r["avg_latency_s"]]
-    how = ("The retailer's lines are synthesised to speech (Hindi or Indian-English neural voice) and streamed as 16 kHz "
+    how = ("The retailer's lines are synthesised to speech (a neural voice for the line's language and script) and streamed as 16 kHz "
            "microphone audio into the same Gemini Live relay the browser uses, so speech recognition, turn-taking and "
            "the voice model are all exercised." if live else
            "The conversation runs in text through the same agent, tools and rules as the voice modes.")
     md = [f"# Scenario test results{' - live voice path' if live else ''}\n",
-          f"Run {stamp}. A language model plays the retailer from a short brief per scenario. {how} Each call is graded "
+          f"Run {stamp}. A language model ({', '.join(sorted(SIM_USED)) or 'free tier'}) plays the retailer from a short brief per scenario. {how} Each call is graded "
           f"by a deterministic check of the final call state (order lines, events, outcome) against the Pass_Criteria "
           f"of the Call_Scenarios sheet.\n",
           f"**{sum(r['passed'] for r in results)}/{len(results)} passed.**"
