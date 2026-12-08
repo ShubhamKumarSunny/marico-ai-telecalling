@@ -115,13 +115,13 @@ _YES = {
     "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "correct", "right", "confirm", "confirmed", "done", "fine",
     "perfect", "absolutely", "proceed", "send", "place", "book", "go", "ya", "yaa",
     # Tamil, Marathi, Telugu, Kannada, Malayalam, Gujarati, Bengali, Assamese, Odia
-    "ஆமா", "ஆமாம்", "சரி", "ஓகே", "கன்ஃபார்ம்", "கன்பார்ம்", "அனுப்பு", "हो", "होय", "बरोबर", "पाठवा", "అవును", "అవునండి", "సరే", "ఓకే",
-    "కన్ఫర్మ్", "ಹೌದು", "ಸರಿ", "ಓಕೆ", "അതെ", "ശരി", "ഓക്കെ", "ഓക്കേ", "ഉവ്വ്", "હા", "બરાબર", "ઓકે",
-    "ઠીક", "হ্যাঁ", "হাঁ", "ঠিক", "ওকে", "হয়", "হয়", "ହଁ", "ଠିକ",
+    "ஆமா", "ஆமாம்", "ஆம்", "சரி", "உறுதி", "ஓகே", "கன்ஃபார்ம்", "கன்பார்ம்", "அனுப்பு", "हो", "होय", "बरोबर", "पाठवा", "అవును", "అవునండి", "సరే", "ఓకే",
+    "కన్ఫర్మ్", "ಹೌದು", "ಸರಿ", "ಓಕೆ", "അതെ", "ശരി", "ഓക്കെ", "ഓക്കേ", "ഉവ്വ്", "ഉറപ്പ", "હા", "બરાબર", "ઓકે",
+    "ઠીક", "হ্যাঁ", "হাঁ", "ঠিক", "ওকে", "হয়", "হয়", "নিশ্চিত", "ହଁ", "ଠିକ",
 }
 _NO = {
     "नहीं", "नही", "मत", "रुको", "रुकिए", "nahi", "nahin", "nai", "mat", "ruko", "no", "not", "dont", "don't", "don", "never", "hold",
-    "wait", "cancel", "stop", "வேண்டாம்", "இல்லை", "नको", "नाही", "వద్దు", "కాదు", "ಬೇಡ", "ಇಲ್ಲ", "വേണ്ട",
+    "wait", "cancel", "stop", "வேண்டாம்", "இல்லை", "नको", "नाही", "नका", "వద్దు", "కాదు", "ಬೇಡ", "ಇಲ್ಲ", "വേണ്ട",
     "ഇല്ല", "ના", "નહીં", "না", "নাই", "নহয়", "ନା", "ନାହିଁ",
 }
 
@@ -133,13 +133,27 @@ def _matches(tok: str, words: set[str]) -> bool:
     return not tok.isascii() and any(len(w) >= 3 and not w.isascii() and tok.startswith(w) for w in words)
 
 
+# A plain "yes" can lead an answer that carries a negation after it ("हाँ, कोई बदलाव नहीं" = yes, no changes). An action
+# word cannot: "कन्फर्म मत करो" / "confirm பண்ண வேண்டாம்" put the "don't" after the verb.
+_AFFIRM = {
+    "हाँ", "हां", "हाँजी", "हांजी", "सही", "ठीक", "बिल्कुल", "बिलकुल", "haan", "haa", "han", "haanji", "sahi", "theek",
+    "thik", "bilkul", "yes", "yeah", "yep", "yup", "correct", "right", "absolutely", "ஆமா", "ஆமாம்", "ஆம்", "சரி",
+    "हो", "होय", "बरोबर", "అవును", "సరే", "ಹೌದು", "ಸರಿ", "അതെ", "ശരി", "ഉവ്വ്", "હા", "બરાબર", "ઠીક", "হ্যাঁ", "হাঁ",
+    "ঠিক", "হয়", "হয়", "ହଁ", "ଠିକ",
+}
+# Negative verb endings joined to the verb in Dravidian languages ("அனுப்பாதீங்க" = don't send, "ಕಳಿಸಬೇಡಿ").
+_NEG_ENDINGS = ("ாதீங்க", "ாதீர்கள்", "ாதே", "வேண்டாம்", "வேணாம்", "వద్దు", "ಬೇಡ", "ಬೇಡಿ", "രുത്", "വേണ്ട")
+
+
+def _negation(tok: str) -> bool:
+    return _matches(tok, _NO) or (not tok.isascii() and tok.endswith(_NEG_ENDINGS))
+
+
 def is_clear_yes(words: str) -> bool:
     toks = re.sub(r"[.,!?।॥\"'“”‘’()\-–—:;…]", " ", (words or "").lower()).split()
-    if not toks:
+    if not any(_matches(t, _YES) for t in toks):
         return False
-    yes = [_matches(t, _YES) for t in toks]
-    no = any(_matches(t, _NO) for t in toks)
-    return any(yes) and (not no or yes[0])
+    return not any(_negation(t) for t in toks) or _matches(toks[0], _AFFIRM)
 
 
 class CallSession:
@@ -275,7 +289,9 @@ class CallSession:
         self.changes.append({"at": self._now(), "action": "update" if prev else "add", "sku_id": sku_id,
                              "from": prev.quantity_units if prev else None, "to": units})
         return {"ok": True, "line": asdict(self.lines[sku_id]), "cart": self.cart(),
-                "remaining_stock_after_order": st.available - units}
+                "remaining_stock_after_order": st.available - units,
+                "next": "When the retailer has no more items, call read_back_order and read back what it returns. "
+                        "An order read back from memory cannot be confirmed."}
 
     def remove_item(self, sku_id: str) -> dict:
         self._require_verified()

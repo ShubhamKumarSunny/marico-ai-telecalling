@@ -235,8 +235,13 @@ def test_confirmation_needs_a_clear_yes(store):
     for yes in ("हाँ जी, बिल्कुल पक्का कर दो।", "Yes, please confirm the order.", "धन्यवाद अर्जुन, सही है।",
                 "சரிங்க, கன்ஃபார்ம் பண்ணுங்க", "అవునండి", "হ্যাঁ, ঠিক আছে", "होय, बरोबर आहे", "हाँ, कोई बदलाव नहीं"):
         assert is_clear_yes(yes), yes
-    for yes in ("भेज दो", "Go ahead", "அனுப்புங்க"):
+    for yes in ("भेज दो", "Go ahead", "அனுப்புங்க", "ஆம், உறுதியாக இருக்கிறது.", "ஆம், தயவுசெய்து உறுதிப்படுத்துங்கள்.",
+                "Yes, nothing else.", "ஆமா, வேற எதுவும் வேண்டாம்"):
         assert is_clear_yes(yes), yes
+    # the "don't" comes after the verb: an action word first is not a yes (RX5 voice run found the missing "ஆம்")
+    for not_yes in ("कन्फर्म मत करो", "भेज मत देना", "confirm नहीं करना", "Confirm nahi karna abhi", "जी नहीं",
+                    "கன்ஃபார்ம் பண்ணாதீங்க", "அனுப்ப வேண்டாம்", "पाठवू नका", "ಕಳಿಸಬೇಡಿ"):
+        assert not is_clear_yes(not_yes), not_yes
     for not_yes in ("நன்றி", "धन्यवाद", "Thank you", "नहीं, रुको", "No, wait", "नहीं, कन्फर्म मत करो", "",
                     "मत भेजो", "Don't send it", "Parachute 10 कर दो"):
         assert not is_clear_yes(not_yes), not_yes
