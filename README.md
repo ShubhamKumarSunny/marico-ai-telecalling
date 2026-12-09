@@ -9,6 +9,17 @@ Odia, Assamese), speaks Hinglish to Hindi retailers, and switches language mid-c
 
 Everything runs on **free API tiers** (Google AI Studio key; no card).
 
+## Submission documents
+
+| Document | What it covers |
+|---|---|
+| [`docs/slides/Solution_Presentation.pdf`](docs/slides/Solution_Presentation.pdf) | 5 slides: what the agent does, one call end to end, solution architecture, technology stack, key integrations |
+| [`docs/slides/Scalability_Approach.pdf`](docs/slides/Scalability_Approach.pdf) | 3 slides: pilot to 5 lakh retailers in gated phases, capacity and cost, scaling across states and languages |
+| [`docs/solution.md`](docs/solution.md) | The full solution document: architecture, business logic, impact, scaling and roadmap |
+| [`docs/scenario_results_live.md`](docs/scenario_results_live.md) | Every scenario card through the real voice path, with transcripts |
+| [`docs/scenario_results.md`](docs/scenario_results.md) | The same cards on the typed path |
+| [`docs/demo_runbook.md`](docs/demo_runbook.md) | How to run the live demo |
+
 ## Run it (2 minutes)
 
 ```bash
@@ -66,14 +77,15 @@ The language model talks and decides what to do next. Every fact and every commi
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q                  # 65 deterministic tests of the rules above
+.venv/bin/python -m pytest -q                  # 73 deterministic tests of the rules above
 .venv/bin/python run_scenarios.py              # all scenario cards end-to-end with a simulated retailer
 .venv/bin/python run_scenarios.py --surprise   # the live-demo surprises (out-of-stock, quantity change, language switch, complaint, boxes, correction, refusal)
+.venv/bin/python run_scenarios.py --live       # every card through the real voice path: retailer lines synthesised to speech
 ```
 
 `run_scenarios.py` has a language model play the retailer from a short brief for each scenario in the dataset's
 *Call_Scenarios* sheet. It grades the final call state (order lines, events, outcome) with deterministic checks.
-Results go to `docs/scenario_results.md`, with full transcripts.
+Results go to `docs/scenario_results.md` (typed) and `docs/scenario_results_live.md` (voice), with full transcripts.
 
 ## Free-tier configuration
 
@@ -104,3 +116,4 @@ allows 8K tokens a minute and one agent request is about 3.5K, so a call stalls 
 | `app/data_health.py` | Data issues found and how each is handled |
 | `web/` | Call console (vanilla JS, no build step) |
 | `tests/` | Unit tests and scenario cards |
+| `docs/` | Solution document, slides (PDF), scenario results, demo runbook, a plain-language guide |

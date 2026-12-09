@@ -302,3 +302,56 @@ def test_what_the_new_checks_must_not_flag():
     p002, p001 = st.products["P002"], st.products["P001"]
     assert to_units(p002, 10, "millilitres").error.startswith("UNIT_IS_PACK_SIZE")
     assert to_units(p001, 1000, "ml").units == 2 and to_units(st.products["P006"], 5, "litre").units == 5
+
+
+def test_said_the_sales_team_has_it_when_nothing_was_recorded_gets_corrected(monkeypatch):
+    """CS08 voice run, 9 Dec: "मैंने आपकी रिक्वेस्ट सेल्स टीम को भेज दी है" with no log_note, so no one would see it."""
+    s = CallSession(get_store(), "R003")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    sess, _ = run_relay(monkeypatch, s, [
+        heard("क्या 5% छूट मिल सकती है?"),
+        said("छूट देना मेरे अधिकार में नहीं है। मैंने आपकी रिक्वेस्ट सेल्स टीम को भेज दी है।", done=True),
+    ])
+    assert any("nothing was recorded" in (m.get("text") or "") for m in sess.sent)
+    assert s.changes[-1]["action"] == "guard"
+
+
+def test_a_recorded_handoff_is_not_flagged():
+    from app.tools import unlogged_handoff
+    s = CallSession(get_store(), "R003")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    line = "मैंने आपकी रिक्वेस्ट सेल्स टीम को भेज दी है।"
+    assert unlogged_handoff(line, [], s)
+    note = {"tool": "log_note", "args": {}, "result": {"ok": True}}
+    assert not unlogged_handoff(line, [note], s)                                         # recorded in that turn
+    assert not unlogged_handoff("हमारे sales officer आपसे 24 घंटे में बात कर लेंगे।", [], s)  # not a hand-off claim
+    run_tool(s, "log_note", {"kind": "discount_request", "details": "5% off"})
+    assert not unlogged_handoff(line, [], s)                                             # recorded earlier
+
+
+def test_a_read_back_spoken_without_the_tool_gets_corrected(monkeypatch):
+    """UP2 voice run, 9 Dec: the order and total read aloud with no read_back_order, so the yes could not confirm."""
+    s = CallSession(get_store(), "R047")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 6, "unit": "pieces"})
+    sess, _ = run_relay(monkeypatch, s, [
+        heard("नहीं, बस वही 6 पीस चाहिए।"),
+        said("आपके ऑर्डर में Parachute 500 ml के 6 पीस हैं। कुल बिल हुआ 1,056 रुपये। क्या मैं इसे कंफर्म कर दूँ?", done=True),
+    ])
+    assert any("without calling read_back_order" in (m.get("text") or "") for m in sess.sent)
+
+
+def test_what_the_read_back_check_must_not_flag():
+    from app.tools import spoken_readback
+    s = CallSession(get_store(), "R047")
+    run_tool(s, "verify_identity", {"is_correct_person": True})
+    line = "कुल बिल हुआ 1,056 रुपये। क्या मैं इसे कंफर्म कर दूँ?"
+    assert not spoken_readback(line, [], s)                                  # nothing in the order yet
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 6, "unit": "pieces"})
+    assert spoken_readback(line, [], s) and spoken_readback("total 1056 rupees", [], s)
+    assert not spoken_readback("कुल 11,056 रुपये", [], s)                    # another number
+    assert not spoken_readback("Parachute 500 ml के 6 pieces ऐड कर दिए हैं।", [], s)   # no total said
+    rb = {"tool": "read_back_order", "args": {}, "result": {"ok": True}}
+    assert not spoken_readback(line, [rb], s)                                # read back in that turn
+    run_tool(s, "read_back_order", {})
+    assert not spoken_readback(line, [], s)                                  # this version was read back

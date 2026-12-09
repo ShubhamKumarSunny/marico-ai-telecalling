@@ -27,7 +27,8 @@ from google.genai import errors, types
 from .prompts import opening_line, system_prompt
 from .session import CallSession
 from .tools import (dropped_items, dropped_items_check, TOOL_SPECS, UNCONFIRMED_CHECK, UNRECORDED_ADD_CHECK,
-                    leaked_call_check, leaked_calls, run_tool, strip_leaked_calls, unconfirmed_claim, unrecorded_add)
+                    leaked_call_check, leaked_calls, run_tool, strip_leaked_calls, unconfirmed_claim, unrecorded_add,
+                    unlogged_handoff, UNLOGGED_HANDOFF_CHECK, spoken_readback, READBACK_CHECK)
 
 log = logging.getLogger("agent")
 
@@ -375,8 +376,12 @@ class TextAgent:
                         fix = (leaked_call_check(names), f"agent wrote {', '.join(names)} as text, not a call")
                     elif dropped := dropped_items(said, turn_tools, self.s):
                         fix = (dropped_items_check(dropped), f"agent said {', '.join(dropped)} went in; it was refused")
+                    elif spoken_readback(said, turn_tools, self.s):
+                        fix = (READBACK_CHECK, "agent read the order out without read_back_order")
                     elif unrecorded_add(said, turn_tools):
                         fix = (UNRECORDED_ADD_CHECK, "agent claimed an item was added but no order line changed")
+                    elif unlogged_handoff(said, turn_tools, self.s):
+                        fix = (UNLOGGED_HANDOFF_CHECK, "agent said the sales team has the request; nothing was recorded")
                 if fix:
                     checked = True
                     spoken = []
@@ -396,6 +401,8 @@ class TextAgent:
         text = strip_leaked_calls(" ".join(t.strip() for t in spoken if t.strip())).strip()
         self.s.log("agent", text)
         self.s.transcript[-1]["tools"] = turn_tools   # kept with the call record for audit / replay
+        if self.s.ended:
+            self.s.save()     # end_call saved the record before this turn's goodbye was logged
         self.latencies.append(time.time() - t0)
         self.s.metrics["turn_latency_s"] = [round(x, 2) for x in self.latencies]
         return {"text": text, "tools": turn_tools, "ended": self.s.ended, "model": self.model_used,

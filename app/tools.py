@@ -154,6 +154,50 @@ def unrecorded_add(text: str, tools: list[dict]) -> bool:
     return not any(t["tool"] == "set_order_item" and t["result"].get("ok") for t in tools)
 
 
+# The agent reads the order and its total aloud without calling read_back_order, so the yes that follows cannot
+# confirm it. Seen 9 Dec on the voice path (UP2): "... 6 पीस हैं। कुल बिल हुआ 1,056 रुपये। क्या मैं इसे कंफर्म कर दूँ?"
+# with no tool; the retailer said yes, confirm_order was refused and the agent still said "confirmed".
+READBACK_CHECK = (
+    "[System check, not from the retailer: you read the order out without calling read_back_order, so it cannot be "
+    "confirmed yet. Call read_back_order now. If you already read every line and the total, do not read it all "
+    "again: wait for their answer, and on a clear yes call confirm_order. Do not mention this check.]")
+
+
+def spoken_readback(text: str, tools: list[dict], s: CallSession) -> bool:
+    """True when the agent says the order's current total (a read-back) but this version was never read back."""
+    if not s.lines or s.order_status == "confirmed" or s.readback_version == s.version:
+        return False
+    if any(t["tool"] == "read_back_order" for t in tools):
+        return False
+    total = str(s.cart()["order_value_inr"])
+    digits = re.sub(r"(?<=\d),(?=\d)", "", text or "")              # 1,056 / 1,05,600 -> plain digits
+    return re.search(rf"(?<!\d){total}(?!\d)", digits) is not None
+
+
+# The agent tells the retailer their request has gone to the sales team, but nothing was recorded, so the team never
+# sees it. Seen 9 Dec on the voice path (CS08): "मैंने आपकी रिक्वेस्ट सेल्स टीम को भेज दी है" with no log_note.
+# A promise to pass it on counts too ("सेल्स टीम तक पहुँचा देता हूँ"): it must be recorded in that turn.
+_HANDOFF = re.compile(
+    r"(?:sales|सेल्स)\s*(?:team|टीम).{0,40}?(?:भेज|पहुँचा|पहुंचा|फॉरवर्ड|forward|pass|पास)\s*(?:कर\s*)?"
+    r"(?:दी|दिया|दिए|दूँगा|दूंगा|देता|देती|देंगे|दूँ|दूं|diya|di|dunga|deta)"
+    r"|(?:passed|forwarded|sent|shared|conveyed|pass|forward|send|share)\s+(?:it|this|that|your\s+\w+)\s+"
+    r"(?:on\s+)?to\s+(?:the|our)\s+sales\s+team", re.I)
+_HANDOFF_RECORDS = {"log_note", "escalate_to_human", "log_complaint", "schedule_callback", "record_do_not_call"}
+UNLOGGED_HANDOFF_CHECK = (
+    "[System check, not from the retailer: you told the retailer their request goes to the sales team, but nothing "
+    "was recorded, so the team will never see it. Call log_note now (kind discount_request for a discount or scheme, "
+    "otherwise other) with what they asked, then carry on. Do not mention this check.]")
+
+
+def unlogged_handoff(text: str, tools: list[dict], s: CallSession) -> bool:
+    """True when the agent says a request is passed to the sales team and nothing in the call recorded one."""
+    if not _HANDOFF.search(text or ""):
+        return False
+    if any(t["tool"] in _HANDOFF_RECORDS for t in tools):
+        return False
+    return not any(e.type in ("note", "escalation", "complaint") for e in s.events)
+
+
 # The agent tells the retailer the order is confirmed, but confirm_order has not succeeded. Seen 8 Dec on the voice path:
 # confirm_order was refused (no read-back) and the agent still said "आपका ऑर्डर कंफर्म हो गया है!".
 _ORDER_WORD = re.compile(r"order|ऑर्डर|आर्डर|ஆர்டர்", re.I)
@@ -176,6 +220,14 @@ def unconfirmed_claim(text: str, s: CallSession) -> bool:
 
 # Gemini Live sometimes writes a function call into its speech ("<call:read_back_order/>") instead of making it.
 _LEAKED_CALL = re.compile(r"<\s*/?\s*call\s*:\s*([a-z_]+)[^>]*>?", re.I)
+
+
+def open_order(s, outcome: str) -> bool:
+    """The model may end a call over items the retailer asked for but never confirmed (a discount push, a request
+    for a person). Code refuses that once, so the order is offered before it is dropped. A dropped line, a callback,
+    a wrong number or do-not-call are never held up; code's own end_call (disconnect) does not come through here."""
+    return (outcome in ("escalated", "no_order") and bool(s.lines) and not s.open_order_warned
+            and s.order_status in ("draft", "awaiting_confirmation"))
 
 
 def leaked_calls(text: str) -> list[str]:
@@ -277,6 +329,14 @@ def run_tool(s: CallSession, name: str, args: dict | None) -> dict:
         if name == "schedule_callback":
             return s.schedule_callback(str(args.get("day", "today")), args.get("time"), str(args.get("reason", "")))
         if name == "log_complaint":
+            if (t := s.earlier_ticket()) and not s.ticket_warned:
+                s.ticket_warned = True
+                s.note_guard(f"agent logged a complaint while ticket {t['ticket_id']} from an earlier call is open")
+                raise ToolError(
+                    f"TICKET_EXISTS: an earlier call already logged ticket {t['ticket_id']} ({t['issue']}: "
+                    f"{t.get('details', '')}). If this is the same problem, do not log it again: tell the retailer "
+                    f"the sales officer has ticket {t['ticket_id']} and will call back within 24 hours. Only if it "
+                    "is a different problem, call log_complaint again.")
             return s.log_complaint(str(args.get("issue", "")), str(args.get("details", "")),
                                    bool(args.get("related_to_previous_order", True)))
         if name == "escalate_to_human":
@@ -286,7 +346,17 @@ def run_tool(s: CallSession, name: str, args: dict | None) -> dict:
         if name == "log_note":
             return s.log_note(str(args.get("kind", "other")), str(args.get("details", "")))
         if name == "end_call":
-            return s.end_call(str(args.get("outcome", "no_order")), str(args.get("summary", "")))
+            outcome = str(args.get("outcome", "no_order"))
+            if open_order(s, outcome):
+                s.open_order_warned = True
+                s.note_guard("agent tried to end the call over an order that was never confirmed")
+                items = ", ".join(f"{l.product_name} {l.pack_size} x {l.quantity_units}" for l in s.lines.values())
+                raise ToolError(
+                    f"ORDER_OPEN: the call is NOT ended. The order still holds {items} and was never confirmed. "
+                    "Unless the retailer clearly said they do not want it, ask them once, in a few words, whether to "
+                    "place it at the normal price, and if yes call read_back_order. If they said no or want to stop, "
+                    "say goodbye and call end_call again.")
+            return s.end_call(outcome, str(args.get("summary", "")))
         return {"error": f"Unknown tool {name}"}
     except ToolError as e:
         return {"ok": False, "error": str(e), "order_changed": False, "cart": s.cart(),

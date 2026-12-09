@@ -133,8 +133,35 @@ def test_order_cannot_end_as_placed_without_confirmation(store):
     s = verified(store)
     run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 5, "unit": "pieces"})
     assert "ORDER_NOT_CONFIRMED" in run_tool(s, "end_call", {"outcome": "order_placed", "summary": "x"})["error"]
-    assert run_tool(s, "end_call", {"outcome": "no_order", "summary": "declined"})["ok"]
+    assert "ORDER_OPEN" in run_tool(s, "end_call", {"outcome": "no_order", "summary": "declined"})["error"]
+    assert run_tool(s, "end_call", {"outcome": "no_order", "summary": "declined"})["ok"]   # asked once; a no stands
     assert s.order_status == "abandoned" and s.order_record is None
+
+
+def test_an_open_order_is_offered_once_before_the_call_ends(store):
+    """CS08 text run, 9 Dec: on a second discount push the model escalated and hung up over 10 Parachute."""
+    s = verified(store)
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 10, "unit": "pieces"})
+    r = run_tool(s, "end_call", {"outcome": "escalated", "summary": "Insists on 5% discount."})
+    assert not r["ok"] and "ORDER_OPEN" in r["error"] and "Parachute" in r["error"] and not s.ended
+    assert s.changes[-1]["action"] == "guard"
+    run_tool(s, "read_back_order", {})
+    s.hear("haan theek hai ")
+    assert run_tool(s, "confirm_order", {"retailer_words": "haan theek hai"})["ok"]
+    assert run_tool(s, "end_call", {"outcome": "order_placed", "summary": "Normal price."})["ok"]
+
+
+def test_ending_is_not_held_up_when_there_is_nothing_to_offer(store):
+    for outcome in ("callback_scheduled", "wrong_person", "do_not_call"):      # never held up
+        s = verified(store)
+        run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 5, "unit": "pieces"})
+        assert run_tool(s, "end_call", {"outcome": outcome, "summary": "x"})["ok"]
+    s = verified(store)                                                       # empty cart
+    assert run_tool(s, "end_call", {"outcome": "escalated", "summary": "Wants a person."})["ok"]
+    s = verified(store)                                                       # a dropped line, ended by the relay
+    run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 5, "unit": "pieces"})
+    s.end_call("no_order", "Call disconnected.")
+    assert s.ended and s.order_status == "abandoned"
 
 
 def test_cs02_callback_after_5pm(store):

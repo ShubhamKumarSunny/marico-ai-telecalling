@@ -188,6 +188,8 @@ class CallSession:
         self.order_status = "none"          # none | draft | awaiting_confirmation | confirmed | abandoned
         self.order_record: dict | None = None
         self.upsell: dict | None = None      # the one quantity upsell this call may make (code decides when)
+        self.open_order_warned = False       # end_call over an unconfirmed order is refused once
+        self.ticket_warned = False           # a second ticket for an earlier call's complaint is refused once
         self.cross_sell_cued = False         # the one cross-sell: cued by code when the first item is in
         self.changes: list[dict] = []
         self.events: list[Event] = []
@@ -484,6 +486,15 @@ class CallSession:
         ev = self._event("callback", scheduled_for=when.isoformat(timespec="minutes"), reason=reason,
                          time_source=source, preferred_window=self.retailer.calling_window)
         return {"ok": True, "callback": ev["data"], "say_it_as": f"{when:%A} {when.day} {when:%B}, {when:%H:%M}"}
+
+    def earlier_ticket(self) -> dict | None:
+        """The newest complaint ticket from an earlier call with this shop (memory), once identity is verified."""
+        if not self.identity_verified:
+            return None
+        for c in self.brief.earlier_calls:                   # newest first
+            if c.get("complaints"):
+                return c["complaints"][-1]
+        return None
 
     def log_complaint(self, issue: str, details: str, related_to_previous_order: bool) -> dict:
         tid = f"TKT-{uuid.uuid4().hex[:6].upper()}"

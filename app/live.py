@@ -32,7 +32,8 @@ from .agent import api_key, function_declarations
 from .prompts import opening_line, system_prompt
 from .session import CallSession
 from .tools import (dropped_items, dropped_items_check, claims_add, leaked_call_check, leaked_calls, run_tool,
-                    strip_leaked_calls, unconfirmed_claim, UNCONFIRMED_CHECK, UNRECORDED_ADD_CHECK, unrecorded_add)
+                    strip_leaked_calls, unconfirmed_claim, UNCONFIRMED_CHECK, UNRECORDED_ADD_CHECK, unrecorded_add,
+                    unlogged_handoff, UNLOGGED_HANDOFF_CHECK, spoken_readback, READBACK_CHECK)
 
 log = logging.getLogger("live")
 
@@ -262,8 +263,12 @@ async def relay(ws: WebSocket, s: CallSession, state: Callable[[], dict]):
                                 fix = (leaked_call_check(names), f"agent wrote {', '.join(names)} as text, not a call")
                             elif dropped := dropped_items(turn["agent"], turn["tools"], s):
                                 fix = (dropped_items_check(dropped), f"agent said {', '.join(dropped)} went in; it was refused")
+                            elif spoken_readback(turn["agent"], turn["tools"], s):
+                                fix = (READBACK_CHECK, "agent read the order out without read_back_order")
                             elif unrecorded_add(turn["agent"], turn["tools"]):
                                 fix = (UNRECORDED_ADD_CHECK, "agent claimed an item was added but no order line changed")
+                            elif unlogged_handoff(turn["agent"], turn["tools"], s):
+                                fix = (UNLOGGED_HANDOFF_CHECK, "agent said the sales team has the request; nothing was recorded")
                         flush()
                         if sc.turn_complete:
                             await send({"type": "turn_complete", "state": state()})

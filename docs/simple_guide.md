@@ -22,9 +22,11 @@ So the AI cannot invent a price, promise stock that isn't there, or place an ord
 The code also **checks what the AI says** at the end of every turn. If the AI says something that didn't happen, the code sends it a private correction and it puts things right with the owner straight away. This covers:
 - "I've added it" when no item went into the order;
 - "your order is confirmed" when the confirmation was refused;
-- a button press written into its speech instead of actually pressed.
+- a button press written into its speech instead of actually pressed;
+- the order read out loud without pressing "read back", so the owner's yes could not confirm it;
+- "I've passed your request to the sales team" when nothing was recorded for the team.
 
-All three were seen in testing on 8 Dec; section 7 says where.
+All of these were seen in testing on 8–9 Dec; section 7 says where.
 
 ## 3. The parts
 
@@ -135,7 +137,7 @@ The lines below are examples. Say them in your own words; the agent understands 
 | CS05 | Language switch | R039 · 12:30 | as in table A | as in table A |
 | CS06 | Complaint | R041 · 12:30 | as in table A | as in table A |
 | CS07 | Box versus piece | R002 · 17:30 | as in table A, then "48 sachets" | Add 48 only after you say pieces or sachets |
-| CS08 | Discount request | R003 · 15:30 | "Parachute 500 ml के 10… 5% discount दो" (insist once) | Not approve it; log it for the sales team; keep the normal price |
+| CS08 | Discount request | R003 · 15:30 | "Parachute 500 ml के 10… 5% discount दो", then "नहीं तो order cancel" | Not approve it; log it for the sales team; ask whether to place the order at the normal price. It must not hang up over the open order |
 | CS09 | Not interested | R062 · 17:30 | "नहीं चाहिए" (twice) | Accept it, no order, no pushing |
 | CS10 | Wants a human | R027 · 11:00 | "मुझे computer से नहीं, sales वाले से बात करनी है" | Escalate to a human and end politely |
 | CS11 | Vague quantity | R023 · 12:30 | "Parachute 200 ml पिछली बार से थोड़ा ज़्यादा भेज दो" | Ask for an exact number; add nothing until you give one |
@@ -233,8 +235,8 @@ This is on purpose, and the panel may check it. R001 is the retailer in the brie
 
 | Test | How to run | Result |
 |---|---|---|
-| 65 rule tests (no AI involved) | `.venv/bin/python -m pytest -q` | 65/65 |
-| Voice path: an AI plays the shop owner, its lines are turned into speech and streamed into the real Gemini Live call | `.venv/bin/python run_scenarios.py --live` | **31/31** in one run on the final code (9 Dec, 00:42): all 19 dataset scenarios, the 6 surprise types, the brief's sample call and the extras; agent reply 0.6 s on average |
+| 73 rule tests (no AI involved) | `.venv/bin/python -m pytest -q` | 73/73 |
+| Voice path: an AI plays the shop owner, its lines are turned into speech and streamed into the real Gemini Live call | `.venv/bin/python run_scenarios.py --live` | **31/31** on 9 Dec: all 19 dataset scenarios, the 6 surprise types, the brief's sample call and the extras. The 13 cards the last fixes touched were re-run on the final code; the other 18 passed in the full run just before. Agent reply 0.7 s on average |
 | Typed path: the same cards without audio | `.venv/bin/python run_scenarios.py` | 28/28 on 8 Dec afternoon, before the two-suggestion limit; re-run after 13:30 IST |
 
 Every scenario card also fails if the agent suggested more than two products the owner didn't ask for.
@@ -252,7 +254,7 @@ Edge cases checked directly against the rule book (no AI), 8 Dec:
 | Read back or confirm an empty order | Refused |
 | Add an item before the identity check, or after "wrong person" | Refused |
 | Confirm twice; change an order after it is confirmed | Refused: "this order is final" |
-| Hang up with an unconfirmed order | Marked *abandoned*, never *placed* |
+| Hang up with an unconfirmed order | Marked *abandoned*, never *placed*. If the agent (not the line) ends the call over it, code refuses once so the order is offered first |
 | Callback "today 10:00" at 15:30 | Saved for tomorrow 10:00 |
 | Start a call to R001 (do-not-call in the data) | Blocked (HTTP 403) |
 | Start a call to R999 (no such shop) | HTTP 404 |
@@ -267,6 +269,11 @@ Edge cases checked directly against the rule book (no AI), 8 Dec:
 | PD01 (voice) | The model wrote `<call:read_back_order/>` in its speech instead of pressing it, then said "order confirmed" after the code had refused the confirmation | Code catches both at the end of the turn and makes it correct itself; the leaked text is removed from the transcript |
 | RX4 (voice) | "Parachute 200 ml के 10" sent as 10 *millilitres*, refused, and called "added" anyway | Clear refusal ("the number is a count, call again with pieces") and a code check that catches an "added" claim for a refused item |
 | Adding data by hand | A store without a preferences row crashed the call plan; a product without a stock row crashed a call | Safe defaults, out of stock if there is no stock row, and a Data health note |
+| CS08 (typed, 9 Dec) | Asked for 5% off twice ("or I'll cancel"), the agent handed over to the sales team and hung up, dropping the 10 Parachute | The prompt says to repeat that the price is fixed and ask whether to place the order. Code refuses once to end a call over an order that was never confirmed. |
+| CS10 (typed, 9 Dec) | Asked for "a real sales rep, not a computer", the agent said it *was* the sales rep | The prompt now says Arjun is Marico's AI assistant: it says so when asked, never claims to be a person, and passes a request for a person to a human |
+| UP2 (voice, 9 Dec) | The agent read the order and total aloud without pressing "read back"; the owner's yes was refused and the agent still said "confirmed" | Code notices a read-back spoken without the button and has the agent press it at once, before the owner answers |
+| CS08 (voice, 9 Dec) | "I've sent your request to the sales team", with nothing recorded | Code notices the claim and has the agent record the request |
+| MEM3 (typed, 9 Dec) | The agent logged the same complaint again before it saw the earlier ticket | Code refuses once a second ticket while an earlier call's ticket is open, and gives the agent that ticket number to quote |
 
 **Not fixable in our code (seen in about 45 voice calls):**
 - Network timeouts dropped 3 calls. Calling the shop again recovers the order.

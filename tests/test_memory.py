@@ -74,7 +74,7 @@ def test_items_ordered_earlier_are_not_pitched_again(store):
 def test_an_upsell_declined_earlier_is_not_offered_again_and_a_dropped_order_is_remembered(store):
     s, _ = call(store, "R047")
     assert run_tool(s, "set_order_item", {"sku_id": "P001", "quantity": 6, "unit": "pieces"})["upsell"]
-    run_tool(s, "end_call", {"outcome": "no_order", "summary": "Line dropped."})   # kept 6, never confirmed
+    s.end_call("no_order", "Call disconnected.")   # the line dropped: the relay ends the call itself
     s2, b = call(store, "R047")
     earlier = b["earlier_calls_with_this_shop"][0]
     assert earlier["left_unconfirmed"] == [{"sku_id": "P001", "product": "Parachute Coconut Oil 500 ml", "qty": 6}]
@@ -136,6 +136,31 @@ def test_a_complaint_ticket_is_remembered(store):
     assert b["earlier_calls_with_this_shop"][0]["complaints"][0]["ticket_id"] == t
     assert t in b["mention_first"] and "within 24 hours" in b["mention_first"]
     assert queue_entry(store, "R041").badge == "Complaint"
+
+
+def test_the_same_complaint_is_not_logged_twice(store):
+    """MEM3 text run, 9 Dec: the model verified and logged the complaint in one step, before it saw the ticket."""
+    s, _ = call(store, "R041")
+    t = run_tool(s, "log_complaint", {"issue": "short delivery", "details": "8 of 12 delivered",
+                                      "related_to_previous_order": True})["ticket_id"]
+    run_tool(s, "end_call", {"outcome": "escalated", "summary": "Complaint logged."})
+    s2, _ = call(store, "R041")
+    r = run_tool(s2, "log_complaint", {"issue": "short quantity", "details": "got 8 Parachute",
+                                       "related_to_previous_order": True})
+    assert not r["ok"] and "TICKET_EXISTS" in r["error"] and t in r["error"]
+    assert not [e for e in s2.events if e.type == "complaint"]
+    r = run_tool(s2, "log_complaint", {"issue": "damaged bottles", "details": "2 leaking",   # a different problem
+                                       "related_to_previous_order": True})
+    assert r["ok"] and r["ticket_id"] != t
+    s3 = CallSession(store, "R041")                                  # before the identity check: nothing revealed
+    assert run_tool(s3, "log_complaint", {"issue": "x", "details": "y", "related_to_previous_order": True})["ok"]
+
+
+def test_the_agent_says_it_is_an_ai_and_never_claims_to_be_a_person(store):
+    """CS10 text run, 9 Dec: asked for 'a real sales rep, not a computer', the model said it was the sales rep."""
+    p = system_prompt(call(store, "R027")[0])
+    assert "Marico's AI sales assistant" in p and "Never claim to be human" in p
+    assert "a Marico sales representative on" not in p
 
 
 def test_a_wrong_number_call_is_remembered_as_nothing_more(store):
