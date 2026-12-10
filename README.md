@@ -63,8 +63,11 @@ brew install cloudflared qrencode      # free; the tunnel needs no account
 ./phone_link.sh                        # prints https://<random>.trycloudflare.com/phone and a QR code
 ```
 
-Open that link on the phone (any Android or iPhone browser), tap **Ready to take calls**, then press **📱 Ring phone** in
-the console. The phone rings; answer it and talk. No telephone number is dialled: the brief asks for real outbound calls
+Or double-click **`start_demo.command`** in Finder: it starts the console, opens it in Chrome, keeps the Mac awake and
+prints the phone link with its QR code. Open that link on the phone (any Android or iPhone browser), tap **Ready to take
+calls**, then press **📱 Ring phone** in the console. The same link serves every shop: pick the shop in the console before
+ringing. The link changes each time it is restarted. If the phone shows Cloudflare error 1033, the network blocks the
+tunnel; connect the Mac to the phone's hotspot and it connects within a minute. The phone rings; answer it and talk. No telephone number is dialled: the brief asks for real outbound calls
 to be simulated or made only through an approved, consent-based setup. In production the same relay sits behind a
 telephony provider's media stream (Exotel or Twilio), which needs a business account and number verification.
 
@@ -146,5 +149,6 @@ allows 8K tokens a minute and one agent request is about 3.5K, so a call stalls 
 | `app/data_health.py` | Data issues found and how each is handled |
 | `web/` | Call console (vanilla JS, no build step); `web/phone.html` is the retailer's phone for **📱 Ring phone** |
 | `phone_link.sh` | Free HTTPS link (Cloudflare quick tunnel) so a mobile can open `/phone` |
+| `start_demo.command` | Double-click demo start: console, Chrome, no sleep, phone link and QR code |
 | `tests/` | Unit tests and scenario cards |
 | `docs/` | Solution document, slides (PDF), scenario results, demo runbook, a plain-language guide |

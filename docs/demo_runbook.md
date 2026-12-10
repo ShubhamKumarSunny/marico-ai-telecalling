@@ -22,8 +22,10 @@ order and the events as the call runs, and because the voice comes out of the ph
 
 **Set up (5 minutes, before the panel arrives):**
 1. Laptop on a reliable connection; keep your phone's hotspot as the backup network.
-2. Start the server (step 1 above). In a second Terminal window run `./phone_link.sh`. It prints an
-   `https://….trycloudflare.com/phone` link and a QR code. (First time only: `brew install cloudflared qrencode`.)
+2. Double-click **`start_demo.command`** in the `Marico` folder. It starts the console, opens it in Chrome, keeps the
+   Mac awake, and prints an `https://….trycloudflare.com/phone` link with a QR code. Leave that window open.
+   (First time only: `brew install cloudflared qrencode`.) If the phone later shows **Cloudflare error 1033**, the
+   network blocks the tunnel: connect the Mac to your phone's hotspot and wait a minute; the same link starts working.
 3. On your phone, scan the QR code (or type the link), tap **Ready to take calls** and allow the microphone. Turn the
    volume up and keep the screen on.
 4. Rehearse once: select R023 on the laptop, set 12:30, press **📱 Ring phone**, answer on the phone, order
@@ -35,8 +37,12 @@ order and the events as the call runs, and because the voice comes out of the ph
 the panel member: "You are the shopkeeper; answer it." The role card on the ringing screen tells them which shop they
 are. Narrate from the laptop while they talk. **Hang up** on the laptop ends the call from the console side.
 
+**One link, every shop, every call:** you scan the QR code once per session. After each call the phone goes back to
+*Waiting for a call* by itself; the next **📱 Ring phone** rings it again, for whichever shop is selected.
+
 **If the phone does not ring:** the phone page must show *Waiting for a call*; if it shows *Reconnecting*, the link is
-down, so run `./phone_link.sh` again and open the new link. If the venue network blocks the tunnel, use **📞 Live voice**
+down (the Mac slept, the network changed, or the window was closed), so close the window, double-click
+`start_demo.command` again and scan the new QR code. If the venue network blocks the tunnel, use **📞 Live voice**
 on the laptop: same agent, same rules. After the demo press Ctrl+C in the `phone_link.sh` window to close the link.
 
 ## The six surprise scenarios
