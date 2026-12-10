@@ -236,8 +236,12 @@ def leaked_calls(text: str) -> list[str]:
     return [n for n in dict.fromkeys(_LEAKED_CALL.findall(text or "")) if n in names]
 
 
+_EMOJI = re.compile("[\u2600-\u27bf\U0001f000-\U0001faff\ufe0f]")   # a voice cannot say these; the live transcript sometimes has one
+
+
 def strip_leaked_calls(text: str) -> str:
-    return _LEAKED_CALL.sub("", text or "")
+    """The words the agent actually said: no tool calls written as text, no emoji."""
+    return re.sub(r"  +", " ", _EMOJI.sub("", _LEAKED_CALL.sub("", text or "")))
 
 
 def leaked_call_check(names: list[str]) -> str:

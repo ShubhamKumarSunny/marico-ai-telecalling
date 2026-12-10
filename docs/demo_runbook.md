@@ -15,6 +15,30 @@
 - **Live voice will not connect:** the console continues the same call as a **Text call** by itself, with a notice. Type the retailer's lines; the agent, tools and rules are identical. Say so plainly: "the voice service is a free preview tier; this is the same agent without the audio layer."
 - Don't use the cascaded voice mode (browser speech recognition plus neural voice) in the demo: Chrome's Hindi recognition is unreliable and each turn takes 3–5 seconds on the free tier. It is hidden from the call screen and opens only with `?cascade=1`.
 
+## In person: let the panel answer a real phone (recommended)
+
+The console rings a mobile; whoever holds it is the shopkeeper. The laptop on the projector shows the transcript, the
+order and the events as the call runs, and because the voice comes out of the phone, the laptop's speakers cause no echo.
+
+**Set up (5 minutes, before the panel arrives):**
+1. Laptop on a reliable connection; keep your phone's hotspot as the backup network.
+2. Start the server (step 1 above). In a second Terminal window run `./phone_link.sh`. It prints an
+   `https://….trycloudflare.com/phone` link and a QR code. (First time only: `brew install cloudflared qrencode`.)
+3. On your phone, scan the QR code (or type the link), tap **Ready to take calls** and allow the microphone. Turn the
+   volume up and keep the screen on.
+4. Rehearse once: select R023 on the laptop, set 12:30, press **📱 Ring phone**, answer on the phone, order
+   "Parachute 500 ml के 5", say "हाँ" to confirm. Check that Arjun is loud enough: on most Android phones he plays on
+   the loudspeaker; if your phone plays him quietly through the earpiece, hold it to the ear like a normal call.
+5. Press **Start a clean demo** in the Outputs tab (step 5 above).
+
+**During the demo:** select the retailer for the scenario, set **HH:MM**, press **📱 Ring phone**, and hand the phone to
+the panel member: "You are the shopkeeper; answer it." The role card on the ringing screen tells them which shop they
+are. Narrate from the laptop while they talk. **Hang up** on the laptop ends the call from the console side.
+
+**If the phone does not ring:** the phone page must show *Waiting for a call*; if it shows *Reconnecting*, the link is
+down, so run `./phone_link.sh` again and open the new link. If the venue network blocks the tunnel, use **📞 Live voice**
+on the laptop: same agent, same rules. After the demo press Ctrl+C in the `phone_link.sh` window to close the link.
+
 ## The six surprise scenarios
 
 Speak naturally; the lines below are examples, not a script. After each call, show the **Order** and **Events** tabs. Click a tool chip under an agent turn to show exactly what the code checked.

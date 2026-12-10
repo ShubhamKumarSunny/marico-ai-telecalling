@@ -29,6 +29,7 @@ app = FastAPI(title="Marico AI Telecaller")
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 CALLS: dict[str, tuple[CallSession, TextAgent | None]] = {}   # agent is None for live calls
+LINE_OPEN: set[str] = set()      # calls whose live-voice websocket is still connected
 
 VOICE_HI = "hi-IN-MadhurNeural"
 VOICE_EN = "en-IN-PrabhatNeural"
@@ -142,9 +143,84 @@ def hangup(call_id: str):
     if call_id not in CALLS:
         raise HTTPException(404, "unknown call")
     s, a = CALLS[call_id]
-    if not s.ended:
+    if PHONE_STATUS.get(call_id) == "ringing":       # the console gave up before the phone was answered
+        _not_connected(s, "cancelled")
+    elif not s.ended:
         s.end_call("no_order" if s.order_status != "confirmed" else "order_placed", "Call disconnected.")
     return state(s, a)
+
+
+# ---- Phone mode: a mobile browser on /phone plays the retailer's handset ---------------------------------
+# The console rings it; the phone shows an incoming call, and on Answer opens the same live-voice websocket
+# (/ws/calls/{id}/live) the console uses, so the agent, tools and rules are identical. No telephony provider:
+# the brief asks for real outbound calls to be simulated unless there is an approved, consent-based setup.
+PHONE: dict = {"ringing": None}            # call_id the phone should be ringing for
+PHONE_STATUS: dict[str, str] = {}          # call_id -> ringing | answered | declined | cancelled | failed
+
+
+def _not_connected(s: CallSession, how: str):
+    """A rung call that never connected: closed without a saved record (nothing was said)."""
+    PHONE_STATUS[s.call_id] = how
+    if PHONE["ringing"] == s.call_id:
+        PHONE["ringing"] = None
+    if not s.ended:
+        s.ended, s.outcome = True, "not_connected"
+        s.summary = f"Phone {how}; the call never connected."
+
+
+class Ring(BaseModel):
+    retailer_id: str
+    clock: str | None = None
+
+
+@app.get("/phone")
+def phone_page():
+    return FileResponse(WEB / "phone.html")
+
+
+@app.post("/api/phone/ring")
+def phone_ring(req: Ring):
+    old = PHONE["ringing"]
+    if old in CALLS and PHONE_STATUS.get(old) == "ringing":
+        _not_connected(CALLS[old][0], "cancelled")
+    d = start_call(StartCall(retailer_id=req.retailer_id, mode="live", clock=req.clock))
+    PHONE["ringing"] = d["call_id"]
+    PHONE_STATUS[d["call_id"]] = "ringing"
+    return {**d, "phone": "ringing"}
+
+
+@app.get("/api/phone/ring")
+def phone_poll():
+    """What the phone polls while it waits: the call ringing it, if any."""
+    cid = PHONE["ringing"]
+    if not cid or cid not in CALLS or CALLS[cid][0].ended or PHONE_STATUS.get(cid) != "ringing":
+        return {"ring": None}
+    s = CALLS[cid][0]
+    r = s.retailer
+    return {"ring": {"call_id": cid, "retailer": r.name, "city": r.city, "language": r.language}}
+
+
+@app.post("/api/phone/{call_id}/{event}")
+def phone_event(call_id: str, event: str):
+    if call_id not in CALLS:
+        raise HTTPException(404, "unknown call")
+    if event not in ("answer", "decline", "failed"):
+        raise HTTPException(400, "event must be answer, decline or failed")
+    s, _ = CALLS[call_id]
+    status = PHONE_STATUS.get(call_id)
+    if event == "answer":
+        if status != "ringing" or s.ended:
+            raise HTTPException(409, "This call is no longer ringing.")
+        PHONE_STATUS[call_id] = "answered"
+        PHONE["ringing"] = None
+    elif event == "decline" and status == "ringing":
+        _not_connected(s, "declined")
+    elif event == "failed":
+        if s.transcript:          # it had connected: the relay saves and ends it as a dropped call
+            PHONE_STATUS[call_id] = "failed"
+        else:
+            _not_connected(s, "failed")
+    return {"ok": True, "phone": PHONE_STATUS.get(call_id)}
 
 
 @app.websocket("/ws/calls/{call_id}/live")
@@ -153,7 +229,11 @@ async def live_call(ws: WebSocket, call_id: str):
         await ws.close(code=4404)
         return
     s, _ = CALLS[call_id]
-    await relay(ws, s, lambda: state(s))
+    LINE_OPEN.add(call_id)
+    try:
+        await relay(ws, s, lambda: state(s))
+    finally:
+        LINE_OPEN.discard(call_id)       # the last turns and the goodbye are saved by now
 
 
 @app.get("/api/models")
@@ -166,7 +246,7 @@ def models():
 def get_call(call_id: str):
     if call_id in CALLS:
         s, a = CALLS[call_id]
-        return state(s, a)
+        return {**state(s, a), "phone": PHONE_STATUS.get(call_id), "line_open": call_id in LINE_OPEN}
     f = OUTPUT_DIR / "calls" / f"{Path(call_id).name}.json"     # finished call from disk (replay)
     if not f.exists():
         raise HTTPException(404, "unknown call")
@@ -212,7 +292,9 @@ def reset_demo():
                 f.rename(dest / sub / f.name)
             moved += len(files) if sub == "calls" else 0
     CALLS.clear()
-    st = get_store()                 # the archived calls take their memory with them, including any opt-outs
+    PHONE["ringing"] = None
+    PHONE_STATUS.clear()
+    st = get_store()                # the archived calls take their memory with them, including any opt-outs
     for r in st.retailers.values():
         r.do_not_call = r.retailer_id in st.dnc_in_data
     return {"archived_calls": moved, "archive": str(dest.relative_to(OUTPUT_DIR.parent)) if moved else None}

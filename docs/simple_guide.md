@@ -106,6 +106,7 @@ All of these were seen in testing on 8–9 Dec; section 7 says where.
 3. Pick a shop in the **call plan** on the left (or type its ID, e.g. `R003`, in the search box).
 4. In the retailer card, set the **clock (HH:MM)** inside the shop's calling window (listed in the tables below).
 5. Press **📞 Live voice** and allow the microphone. Speak as the shop owner. **Text call** is the same agent with typed turns. It needs the free text quota, which resets at 13:30 IST each day.
+   To use a real mobile as the shop's phone instead: run `./phone_link.sh`, open the link it prints on the phone, tap **Ready to take calls**, then press **📱 Ring phone**. The phone rings; answer and talk. The console shows the call as it happens.
 6. After each call, look at:
    - the **Order** tab (lines, change log, total);
    - the **Events** tab (callback, complaint, escalation, do-not-call, note, upsell);
@@ -235,7 +236,7 @@ This is on purpose, and the panel may check it. R001 is the retailer in the brie
 
 | Test | How to run | Result |
 |---|---|---|
-| 73 rule tests (no AI involved) | `.venv/bin/python -m pytest -q` | 73/73 |
+| 76 rule tests (no AI involved) | `.venv/bin/python -m pytest -q` | 76/76 |
 | Voice path: an AI plays the shop owner, its lines are turned into speech and streamed into the real Gemini Live call | `.venv/bin/python run_scenarios.py --live` | **31/31** on 9 Dec: all 19 dataset scenarios, the 6 surprise types, the brief's sample call and the extras. The 13 cards the last fixes touched were re-run on the final code; the other 18 passed in the full run just before. Agent reply 0.7 s on average |
 | Typed path: the same cards without audio | `.venv/bin/python run_scenarios.py` | **31/31** on the final code, 9–10 Dec (the last 13 cards ran after the free quota reset; PD01 re-run after its simulated retailer's script was made to order both Parachute packs). Replies 15.7 s on average: free text models, overloaded |
 

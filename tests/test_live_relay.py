@@ -297,6 +297,7 @@ def test_what_the_new_checks_must_not_flag():
     assert not unconfirmed_claim("आपका callback 5 बजे का पक्का हो गया है।", s)         # not about the order
     assert leaked_calls("ठीक है <call:end_call{outcome:order_placed}> नमस्ते") == ["end_call"]
     assert leaked_calls("<call:not_a_tool/>") == [] and strip_leaked_calls("a<call:read_back_order/>b") == "ab"
+    assert strip_leaked_calls("ग़लत नंबर लग गया। ❌") == "ग़लत नंबर लग गया। " and strip_leaked_calls("₹880, हाँ") == "₹880, हाँ"
     stock = [{"tool": "set_order_item", "args": {"sku_id": "P001"}, "result": {"error": "STOCK_LIMIT: only 11"}}]
     assert dropped_items("200 ml के 10 लिख लिए हैं, 500 ml के 11 ही हैं", stock, s) == []   # told the retailer
     p002, p001 = st.products["P002"], st.products["P001"]

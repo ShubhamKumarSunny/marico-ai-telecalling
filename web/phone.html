@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0f1c26">
+<title>Retailer phone · AI Sales Agent</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; background: #0f1c26; color: #eef3f2;
+         display: flex; justify-content: center; -webkit-user-select: none; user-select: none; }
+  .phone { width: 100%; max-width: 440px; min-height: 100%; position: relative; }
+  .screen { display: none; position: absolute; inset: 0; flex-direction: column; align-items: center;
+            padding: calc(48px + env(safe-area-inset-top)) 28px calc(40px + env(safe-area-inset-bottom)); text-align: center; }
+  .screen.on { display: flex; }
+  .eyebrow { font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: #6fd6bc; font-weight: 600; }
+  h1 { font-size: 28px; font-weight: 600; margin-top: 14px; }
+  p.lead { font-size: 16px; line-height: 1.5; color: #bfd8d5; margin-top: 14px; }
+  .spacer { flex: 1; }
+  .avatar { width: 112px; height: 112px; border-radius: 50%; background: #0e7c66; display: grid; place-items: center;
+            font-size: 48px; font-weight: 600; color: #fff; margin-top: 28px; }
+  .name { font-size: 30px; font-weight: 600; margin-top: 18px; }
+  .sub { font-size: 16px; color: #bfd8d5; margin-top: 6px; }
+  .role { margin-top: 26px; background: #1e3142; border-radius: 14px; padding: 14px 16px; font-size: 15px; line-height: 1.5;
+          color: #dfe9e7; width: 100%; }
+  .role b { color: #fff; }
+  .btn { border: 0; border-radius: 999px; font: inherit; font-size: 18px; font-weight: 600; padding: 16px 28px; color: #0f1c26;
+         background: #6fd6bc; width: 100%; margin-top: 28px; }
+  .row { display: flex; justify-content: space-around; width: 100%; }
+  .round { display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 14px; color: #bfd8d5; }
+  .round button { width: 76px; height: 76px; border-radius: 50%; border: 0; display: grid; place-items: center; }
+  .round svg { width: 34px; height: 34px; fill: #fff; }
+  .green { background: #1fae63; }
+  .red { background: #e0473e; }
+  .grey { background: #2d4356; }
+  .grey.on { background: #eef3f2; } .grey.on svg { fill: #0f1c26; }
+  .pulse { animation: pulse 1.3s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(31,174,99,.6); } 50% { box-shadow: 0 0 0 18px rgba(31,174,99,0); } }
+  .ring-dots::after { content: ""; animation: dots 1.2s steps(4) infinite; }
+  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+  .wait { width: 18px; height: 18px; border-radius: 50%; background: #6fd6bc; margin-top: 36px; animation: breathe 2s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.1); } }
+  .timer { font-size: 18px; color: #bfd8d5; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .status { font-size: 15px; color: #6fd6bc; margin-top: 10px; min-height: 20px; }
+  .caption { margin-top: 24px; width: 100%; background: #1e3142; border-radius: 14px; padding: 14px 16px; text-align: left;
+             min-height: 96px; }
+  .caption .who { font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #6fd6bc; font-weight: 600; }
+  .caption .txt { font-size: 17px; line-height: 1.45; margin-top: 6px; color: #eef3f2; max-height: 7.3em; overflow: hidden;
+                  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; }
+  .note { font-size: 13px; color: #8fa9b0; margin-top: 16px; line-height: 1.5; }
+  .err { color: #ffb4a8; }
+  .outcome { font-size: 20px; font-weight: 600; margin-top: 18px; color: #6fd6bc; }
+</style>
+</head>
+<body>
+<div class="phone">
+
+  <section class="screen on" id="arm">
+    <p class="eyebrow">Retailer phone</p>
+    <h1>This phone is the shop's phone</h1>
+    <p class="lead">When the call console rings it, answer and talk to Arjun, Marico's AI sales assistant, as the shopkeeper. Speak Hindi, English or the shop's own language.</p>
+    <div class="spacer"></div>
+    <button class="btn" id="arm-btn">Ready to take calls</button>
+    <p class="note" id="arm-note">Allows the microphone once. Keep this screen open.</p>
+  </section>
+
+  <section class="screen" id="idle">
+    <p class="eyebrow">Retailer phone</p>
+    <h1>Waiting for a call</h1>
+    <div class="wait"></div>
+    <p class="lead">Keep this screen open. It rings when the console calls this shop.</p>
+    <div class="spacer"></div>
+    <p class="note" id="idle-net"></p>
+  </section>
+
+  <section class="screen" id="ringing">
+    <p class="eyebrow ring-dots">Incoming call</p>
+    <div class="avatar">A</div>
+    <p class="name">Arjun · Marico</p>
+    <p class="sub">AI sales assistant</p>
+    <div class="role" id="role"></div>
+    <div class="spacer"></div>
+    <div class="row">
+      <div class="round"><button class="red" id="decline" aria-label="Decline"><svg viewBox="0 0 24 24"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg></button>Decline</div>
+      <div class="round"><button class="green pulse" id="answer" aria-label="Answer"><svg viewBox="0 0 24 24"><path d="M6.62 10.79a15.15 15.15 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.61 21 3 13.39 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button>Answer</div>
+    </div>
+  </section>
+
+  <section class="screen" id="incall">
+    <p class="eyebrow">On call</p>
+    <div class="avatar">A</div>
+    <p class="name">Arjun · Marico</p>
+    <p class="timer" id="timer">00:00</p>
+    <p class="status" id="status-text">Connecting…</p>
+    <div class="caption"><p class="who" id="cap-who">&nbsp;</p><p class="txt" id="cap-txt"></p></div>
+    <div class="spacer"></div>
+    <div class="row">
+      <div class="round"><button class="grey" id="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button><span id="mute-label">Mute</span></div>
+      <div class="round"><button class="red" id="end" aria-label="End call"><svg viewBox="0 0 24 24"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg></button>End</div>
+    </div>
+  </section>
+
+  <section class="screen" id="ended">
+    <p class="eyebrow">Call ended</p>
+    <div class="avatar" style="background:#2d4356">A</div>
+    <p class="name">Arjun · Marico</p>
+    <p class="timer" id="ended-time"></p>
+    <p class="outcome" id="ended-outcome"></p>
+    <p class="note" id="ended-note"></p>
+  </section>
+
+</div>
+<script src="/static/phone.js"></script>
+</body>
+</html>

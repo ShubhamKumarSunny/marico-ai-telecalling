@@ -101,6 +101,7 @@ function renderRetailer() {
       <div class="rc-actions">
         <input id="clock" placeholder="HH:MM" title="Simulated time of day (blank = now)" ${live ? "disabled" : ""}>
         <button class="btn primary" id="call-live" title="Speech-to-speech (Gemini Live): lowest latency, barge-in" ${live || r.do_not_call ? "disabled" : ""}>📞 Live voice</button>
+        <button class="btn" id="call-phone" title="Rings the mobile that has /phone open: whoever holds it is the shopkeeper (same live voice, agent and rules)" ${live || r.do_not_call ? "disabled" : ""}>📱 Ring phone</button>
         ${CASCADE ? `<button class="btn" id="call-voice" title="Cascaded fallback: browser speech recognition + neural TTS" ${live || r.do_not_call ? "disabled" : ""}>Voice (STT+TTS)</button>` : ""}
         <button class="btn" id="call-text" ${live || r.do_not_call ? "disabled" : ""}>Text call</button>
       </div></div>
@@ -111,6 +112,7 @@ function renderRetailer() {
       <span class="pill">Every ~${r.purchase_frequency_days} days</span><span class="pill">${r.contact_id}</span>
       ${r.do_not_call ? '<span class="pill bad">DO NOT CALL</span>' : ""}</div>`;
   $("#call-live").onclick = () => startCall("live");
+  $("#call-phone").onclick = ringPhone;
   if (CASCADE) $("#call-voice").onclick = () => startCall("voice");
   $("#call-text").onclick = () => startCall("text");
   if (r.do_not_call) flash(`${r.name} is on the Do-Not-Call list - the dialler never places this call.`, "bad");
@@ -234,10 +236,12 @@ async function hangup() {
   stopListening(); stopSpeaking();
   if (!S.call) return;
   if (S.mode === "live") liveStop(true);
+  S.phonePoll = null;
   S.call = await api(`/api/calls/${S.call.call_id}/hangup`, { method: "POST" });
   endUi();
 }
 function endUi() {
+  S.phonePoll = null;
   setInputs(false); setStatus("", "Call ended");
   addSystem(`Call ended · ${(S.call.outcome || "").replace(/_/g, " ")}`);
   renderRetailer(); renderOrder(); renderEvents(); loadOutputs(); loadQueue(); refreshBrief();
@@ -490,6 +494,58 @@ async function liveStop(sendHangup) {
   $("#mic").classList.remove("on"); $("#mic").style.boxShadow = "";
 }
 
+/* ---------------- phone mode: a mobile on /phone is the shop's handset ---------------- */
+/* The console rings it; the phone runs the live-voice call itself, and this screen follows the call from the server. */
+async function ringPhone() {
+  S.mode = "phone";
+  try {
+    const clock = $("#clock")?.value.trim() || null;
+    const d = await api("/api/phone/ring", { method: "POST", body: JSON.stringify({ retailer_id: S.retailer.retailer_id, clock }) });
+    S.call = d; S.phone = "ringing";
+    $("#transcript").innerHTML = "";
+    S.header = `Call ${d.call_id} · live voice on the retailer's phone (Gemini Live) · simulated time ${d.clock}`;
+    addSystem(S.header);
+    if (d.window_warning) flash(d.window_warning, "warn"); else $("#banner").classList.add("hidden");
+    renderRetailer(); setInputs(true);
+    setStatus("thinking", "Ringing the phone… (it needs /phone open and “Ready to take calls” pressed)");
+    followPhone(d.call_id);
+  } catch (e) { flash(e.message, "bad"); }
+}
+async function followPhone(id) {
+  S.phonePoll = id;
+  let seen = 0, last = "", endedAt = 0;
+  while (S.phonePoll === id) {
+    await new Promise((r) => setTimeout(r, 700));
+    let d;
+    try { d = await api(`/api/calls/${id}`); } catch { continue; }
+    if (S.phonePoll !== id) return;
+    const was = S.call; S.call = d;
+    if (d.phone !== S.phone) {
+      S.phone = d.phone;
+      if (d.phone === "answered") setStatus("speaking", "On the phone · the shopkeeper is talking to Arjun");
+    }
+    if (["declined", "cancelled"].includes(d.phone) || (d.phone === "failed" && !d.transcript.length)) {
+      S.phonePoll = null; setInputs(false); setStatus("", "Not connected");
+      addSystem(d.phone === "failed" ? "The phone could not reach the voice service. Try again, or use 📞 Live voice here." :
+        `The shopkeeper ${d.phone === "declined" ? "declined" : "did not answer"} the call. Nothing was recorded.`);
+      return renderRetailer();
+    }
+    if (d.transcript.length !== seen || (d.transcript.at(-1)?.text || "") !== (was?.transcript?.at(-1)?.text || "")) {
+      seen = d.transcript.length; liveRerender();
+    }
+    const now = JSON.stringify([d.cart, d.events.length, d.order_status, d.identity_verified]);
+    if (now !== last) {
+      if (d.events.length !== (was?.events || []).length) showTab("events");
+      else if (JSON.stringify([d.cart, d.order_status]) !== JSON.stringify([was?.cart, was?.order_status])) showTab("order");
+      last = now; renderBrief(); renderOrder(); renderEvents();
+    }
+    if (d.ended) {     // the goodbye and the last turns are saved when the phone's voice line closes
+      if (!endedAt) { endedAt = Date.now(); setStatus("", "Ending the call…"); }
+      if (!d.line_open || Date.now() - endedAt > 15000) return endUi();
+    }
+  }
+}
+
 /* ---------------- misc UI ---------------- */
 function setStatus(kind, text) { $("#status-dot").className = "status-dot " + (kind || ""); $("#status-text").textContent = text; }
 function setInputs(on) {
@@ -498,6 +554,8 @@ function setInputs(on) {
   $("#handsfree").parentElement.classList.toggle("hidden", !stt); $("#stt-lang").classList.toggle("hidden", !stt);
   $("#mic").classList.toggle("hidden", !live && !stt);
   $("#mic").title = live ? "Mute / unmute your microphone" : "Speak (click to talk / interrupt)";
+  if (S.mode === "phone") { $("#say").disabled = $("#send").disabled = true; }
+  $("#say").placeholder = S.mode === "phone" && on ? "The shopkeeper is talking on the phone…" : "Type what the retailer says…";
 }
 function flash(msg, kind = "warn") { const b = $("#banner"); b.className = "banner " + kind; b.textContent = msg; }
 function showTab(name) {

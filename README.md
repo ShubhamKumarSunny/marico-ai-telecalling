@@ -49,9 +49,24 @@ Allow the microphone and talk to the agent as the shop owner. Headphones avoid e
 | Button | What it does |
 |---|---|
 | **📞 Live voice** | Speech-to-speech with Gemini Live (native audio). About 1–2 s response, and you can interrupt the agent. If Live cannot connect, the same call continues as a text call. |
+| **📱 Ring phone** | Rings a mobile phone that has `/phone` open: it shows an incoming call from Arjun, and whoever answers is the shopkeeper. The call runs on the phone's microphone and speaker through the same live voice, agent and rules, while the console shows the transcript, order and events as they happen. See *Ring a real mobile* below. |
 | **Text call** | Type the retailer's lines: the same agent, tools and rules. Useful for walking through edge cases quickly. |
 
 A cascaded voice mode (Chrome speech recognition → the same agent → Microsoft neural voice) is built but hidden, because Chrome's Hindi recognition is unreliable and each turn takes 3–5 s on the free tier. Open the console with `/?cascade=1` to show its button.
+
+### Ring a real mobile
+
+A phone browser allows the microphone only on an `https://` page, so give the phone a secure link to the console:
+
+```bash
+brew install cloudflared qrencode      # free; the tunnel needs no account
+./phone_link.sh                        # prints https://<random>.trycloudflare.com/phone and a QR code
+```
+
+Open that link on the phone (any Android or iPhone browser), tap **Ready to take calls**, then press **📱 Ring phone** in
+the console. The phone rings; answer it and talk. No telephone number is dialled: the brief asks for real outbound calls
+to be simulated or made only through an approved, consent-based setup. In production the same relay sits behind a
+telephony provider's media stream (Exotel or Twilio), which needs a business account and number verification.
 
 Deep links: `/?r=R023&start=live` dials a retailer immediately; `/?call=CALL-…` replays a finished call.
 Set **HH:MM** on the retailer card to simulate the time of day (the agent respects calling windows and callback times).
@@ -92,7 +107,7 @@ The language model talks and decides what to do next. Every fact and every commi
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q                  # 73 deterministic tests of the rules above
+.venv/bin/python -m pytest -q                  # 76 deterministic tests of the rules above
 .venv/bin/python run_scenarios.py              # all scenario cards end-to-end with a simulated retailer
 .venv/bin/python run_scenarios.py --surprise   # the live-demo surprises (out-of-stock, quantity change, language switch, complaint, boxes, correction, refusal)
 .venv/bin/python run_scenarios.py --live       # every card through the real voice path: retailer lines synthesised to speech
@@ -129,6 +144,7 @@ allows 8K tokens a minute and one agent request is about 3.5K, so a call stalls 
 | `app/live.py` | Gemini Live speech-to-speech relay |
 | `app/server.py` | API, websocket and static UI |
 | `app/data_health.py` | Data issues found and how each is handled |
-| `web/` | Call console (vanilla JS, no build step) |
+| `web/` | Call console (vanilla JS, no build step); `web/phone.html` is the retailer's phone for **📱 Ring phone** |
+| `phone_link.sh` | Free HTTPS link (Cloudflare quick tunnel) so a mobile can open `/phone` |
 | `tests/` | Unit tests and scenario cards |
 | `docs/` | Solution document, slides (PDF), scenario results, demo runbook, a plain-language guide |
