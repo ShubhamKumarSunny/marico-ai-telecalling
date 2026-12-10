@@ -1,5 +1,7 @@
 # AI Sales Agent for General Trade telecalling
 
+Shubham Kumar Sunny · Marico AI-Powered General Trade Telecalling challenge, December 2026
+
 A voice agent that phones a kirana retailer, confirms who it is speaking to, recommends a replenishment order from
 the retailer's purchase history, checks the mapped distributor's stock, upsells once when the retailer under-orders, makes one cross-sell (never more than two suggestions a call), reads the order back,
 takes an explicit "yes" and writes a structured order record for the distributor's order system. It remembers
