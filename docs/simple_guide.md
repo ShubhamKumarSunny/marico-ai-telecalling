@@ -237,7 +237,7 @@ This is on purpose, and the panel may check it. R001 is the retailer in the brie
 |---|---|---|
 | 73 rule tests (no AI involved) | `.venv/bin/python -m pytest -q` | 73/73 |
 | Voice path: an AI plays the shop owner, its lines are turned into speech and streamed into the real Gemini Live call | `.venv/bin/python run_scenarios.py --live` | **31/31** on 9 Dec: all 19 dataset scenarios, the 6 surprise types, the brief's sample call and the extras. The 13 cards the last fixes touched were re-run on the final code; the other 18 passed in the full run just before. Agent reply 0.7 s on average |
-| Typed path: the same cards without audio | `.venv/bin/python run_scenarios.py` | 28/28 on 8 Dec afternoon, before the two-suggestion limit; re-run after 13:30 IST |
+| Typed path: the same cards without audio | `.venv/bin/python run_scenarios.py` | **31/31** on the final code, 9–10 Dec (the last 13 cards ran after the free quota reset; PD01 re-run after its simulated retailer's script was made to order both Parachute packs). Replies 15.7 s on average: free text models, overloaded |
 
 Every scenario card also fails if the agent suggested more than two products the owner didn't ask for.
 

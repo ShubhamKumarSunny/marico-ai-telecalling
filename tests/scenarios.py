@@ -304,7 +304,8 @@ CARDS: list[Card] = [
          tags=["surprise"]),
     Card("PD01", "Brief's sample conversation", "R023",
          "You own Patel Agency, Delhi. Follow the challenge brief's sample call: confirm it is your shop, say "
-         "'Parachute ka stock thoda kam hai', order '500 ml ke 15 aur 200 ml ke 10'. If told only fewer 500 ml are "
+         "'Parachute ka stock thoda kam hai', order '500 ml ke 15 aur 200 ml ke 10'. Whatever the agent asks first "
+         "(even which pack is low), your order is both of these: say both quantities. If told only fewer 500 ml are "
          "available, accept them. Then say 'Saffola Gold 10 litre bhej dena'; if asked which pack, say 1 litre ke 10. "
          "Decline other suggestions. Confirm the order.",
          lambda s: _c(bool(s.order_record) and confirmed(s).get("P001", 0) <= 11 and confirmed(s).get("P002") == 10

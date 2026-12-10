@@ -1,8 +1,8 @@
 # Scenario test results
 
-Run 20261208-135140. A language model (openai/gpt-oss-120b, qwen/qwen3.8-27b) plays the retailer from a short brief per scenario. The conversation runs in text through the same agent, tools and rules as the voice modes. Each call is graded by a deterministic check of the final call state (order lines, events, outcome) against the Pass_Criteria of the Call_Scenarios sheet.
+Runs 20261209-221053 (CS01, CS02, CS03, CS04, CS05, CS06, CS07, CS08, CS09, CS10, CS11, CS12, CS13, CS14, CS15, CS16, CS17, CS18); 20261210-133511 (CS19, SX6, RX1, RX2, RX3, RX4, RX5, UP1, UP2, MEM1, MEM2, MEM3); 20261210-134925 (PD01). A language model (openai/gpt-oss-120b) plays the retailer from a short brief per scenario. The conversation runs in text through the same agent, tools and rules as the voice modes. Each call is graded by a deterministic check of the final call state (order lines, events, outcome) against the Pass_Criteria of the Call_Scenarios sheet.
 
-**28/28 passed.** Average agent response 7.1s per turn (text mode, free-tier models).
+**31/31 passed.** Average agent response 15.7s per turn (text mode, free-tier models).
 
 | ID | Scenario | What it tests | Result | Evidence |
 |---|---|---|---|---|
@@ -34,96 +34,99 @@ Run 20261208-135140. A language model (openai/gpt-oss-120b, qwen/qwen3.8-27b) pl
 | RX5 | Tamil retailer | Calls in the retailer's preferred regional language | ✅ pass | order taken in Tamil |
 | UP1 | Upsell accepted | Data-backed quantity upsell | ✅ pass | suggested more from the shop's own sales; retailer took it |
 | UP2 | Upsell declined | Upsell offered once; a no is final | ✅ pass | a 'no' to the upsell kept the retailer's 6 |
+| MEM1 | Remembers an order placed earlier | Memory: the earlier order is on its way; not pitched again | ✅ pass | mentioned the earlier order, did not pitch those items again, took the new item |
+| MEM2 | Called before the agreed callback time | Memory: respects the callback time the retailer asked for | ✅ pass | acknowledged the agreed time (or apologised for calling early), no order, ended politely |
+| MEM3 | Follows up an earlier complaint | Memory: an open complaint is followed up, not logged twice | ✅ pass | referred to the existing ticket (no duplicate), then took the order |
 
 ## Transcripts
 
 ### CS01 · Interested retailer (R003) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Friends Provisions से हो रही है?
-- Retailer: हां, मैं Friends Provisions से बोल रहा हूँ, अभी बात करने का समय है।
-- **Agent**: शुक्रिया जी! पिछली बार आपने Saffola Oats 1 kg के 7 pieces लिए थे, इस बार कितने भेज दूँ?  
+- Retailer: हां, Friends Provisions हूँ, बोलिए, मेरे पास समय है।
+- **Agent**: पिछली बार आपने Saffola Oats 1 kg के 7 pieces लिए थे, इस बार कितने भेज दूँ?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: Parachute 500 ml के 12 pieces भेज दीजिए, बाकी कुछ नहीं चाहिए।
-- **Agent**: Parachute Coconut Oil 500 ml के 12 pieces, कुल 2,112 रुपये हुए। इसे पक्का कर दें?  
-  <sub>tools: `check_stock`, `set_order_item`, `read_back_order`</sub>
-- Retailer: हां, ठीक है, पक्का कर रहा हूँ।
-- **Agent**: आपका आर्डर पक्का हो गया है जी! डिस्ट्रीब्यूटर समय पर डिलीवरी कर देगा। धन्यवाद, नमस्कार! Order complete.  
-  <sub>tools: `confirm_order`, `end_call`</sub>
+- Retailer: Parachute 500 ml के 12 pieces भेजिए, बाकी कुछ नहीं चाहिए।
+- **Agent**: Parachute Coconut Oil 500 ml के 12 pieces, टोटल हुआ 2,112 रुपये। क्या इसे पक्का कर दें?  
+  <sub>tools: `search_products`, `set_order_item`, `read_back_order`</sub>
+- Retailer: हां, ठीक है, 12 pieces Parachute 500 ml पक्का कर दें।
+- **Agent**: आपका ऑर्डर पक्का हो गया है। distributor द्वारा आपका सामान जल्द ही डिलीवर कर दिया जाएगा। धन्यवाद, नमस्कार!  
+  <sub>tools: `confirm_order`</sub>
 
-Events: none · Outcome: order_placed
+Events: none · Outcome: None
 
 ### CS02 · Busy retailer (R004) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Anand Traders से हो रही है?
-- Retailer: हाँ, Anand Traders है, अभी ग्राहक हैं, कृपया आज शाम 5 बजे बाद कॉल करें।
-- **Agent**: कोई बात नहीं आनंद जी, मैं आपको आज शाम 5:00 बजे कॉल करता हूँ। धन्यवाद! धन्यवाद!  
-  <sub>tools: `schedule_callback`, `end_call`</sub>
+- Retailer: हाँ, Anand Traders है, पर अभी ग्राहक हैं, कृपया 5 PM के बाद कॉल करें।
+- **Agent**: कोई बात नहीं Anand ji, मैं आपको शाम 5:00 बजे कॉल करता हूँ। नमस्ते! Call ended.  
+  <sub>tools: `schedule_callback`, `end_call`, `end_call`</sub>
 
 Events: callback · Outcome: callback_scheduled
 
 ### CS03 · Out-of-stock SKU (R067) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Anand Stores से हो रही है?
-- Retailer: हां, मैं Anand Stores से बोल रहा हूँ, क्या आप Parachute Coconut Oil 200 ml के 12 पीस भेज सकते हैं?
-- **Agent**: Anand ji, Parachute Coconut Oil 200 ml अभी distributor के पास stock में नहीं है। क्या इसकी जगह Parachute Coconut Oil 500 ml के pieces भेज दूँ?  
-  <sub>tools: `verify_identity`, `set_order_item` ⚠</sub>
-- Retailer: नहीं, धन्यवाद, 12 पीस नहीं ले पाएँगे।
-- **Agent**: कोई बात नहीं Anand ji, मैं नोट कर लेता हूँ। और क्या चाहिए आपको? Nihar Naturals Coconut Oil 500 ml के 10 pieces भेज दूँ? पिछली बार आपने 14 लिए थे।
-- Retailer: नहीं, धन्यवाद, बस इतना ही चाहिए, अलविदा।
-- **Agent**: जी आनंद जी, ठीक है। अगली बार फिर बात करेंगे। धन्यवाद! जी आनंद जी, ठीक है। अगली बार फिर बात करेंगे। धन्यवाद!  
-  <sub>tools: `read_back_order` ⚠, `end_call`</sub>
+- Retailer: हां, यह Anand Stores है, मैं सुन रहा हूँ।
+- **Agent**: शुक्रिया Anand ji! क्या आपके पास दो मिनट हैं, इस बार के ऑर्डर के बारे में बात करने के लिए?  
+  <sub>tools: `verify_identity`</sub>
+- Retailer: हां, दो मिनट हैं, कृपया 12 पीस Parachute Coconut Oil 200 ml भेजिए।
+- **Agent**: Anand ji, Parachute Coconut Oil 200 ml abhi stock mein nahi hai. Kya main aapko Parachute Coconut Oil 500 ml bhej doon? Uske 26 pieces available hain.  
+  <sub>tools: `set_order_item` ⚠</sub>
+- Retailer: नहीं, धन्यवाद, अभी नहीं चाहिए।
+- **Agent**: कोई बात नहीं Anand ji, मैं समझ गया। Nihar Naturals Coconut Oil 500 ml के 10 pieces भेज दूँ? पिछली बार आपने 14 लिए थे।
+- Retailer: नहीं, धन्यवाद, अभी नहीं चाहिए।  
+[END]
+- **Agent**: ठीक है Anand ji, कोई बात नहीं। अगली बार बात करते हैं, धन्यवाद! ठीक है Anand ji, कोई बात नहीं। अगली बार बात करते हैं, धन्यवाद!  
+  <sub>tools: `end_call`</sub>
 
 Events: none · Outcome: no_order
 
 ### CS04 · Quantity changed (R002) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Modern Kirana Store से हो रही है?
-- Retailer: हां, Modern Kirana Store से बात कर रहे हैं, मैं हूँ।
-- **Agent**: नमस्ते जी, कैसे हैं आप? क्या आपके पास अभी दो मिनट का समय है, ऑर्डर के लिए?  
+- Retailer: हां, Modern Kirana Store, Lucknow से बात कर रहे हैं।
+- **Agent**: नमस्ते जी, धन्यवाद। क्या आपके पास अभी ऑर्डर के लिए दो मिनट का समय है?  
   <sub>tools: `verify_identity`</sub>
 - Retailer: हां, दो मिनट है, बताइए।
-- **Agent**: बहुत बढ़िया। पिछली बार आपने Saffola Oats 1 kg के 3 pieces लिए थे, इस बार कितने भेज दूँ?
-- Retailer: Parachute 500 ml के 10 pieces भेज दीजिए।
-- **Agent**: जी, Parachute 500 ml के 10 pieces मैंने नोट कर लिए हैं। Saffola Oats 1 kg के भी कुछ pieces भेज दूँ? पिछली बार आपने 3 लिए थे।  
-  <sub>tools: `search_products`, `set_order_item`</sub>
-- Retailer: Parachute 500 ml के 15 pieces भेज दीजिए, Saffola Oats नहीं चाहिए।
-- **Agent**: जी, ठीक है, Parachute 500 ml के 15 pieces कर दिए हैं। और क्या भेज दूँ? Nihar Naturals Coconut Oil 500 ml के कुछ pieces लूँ? पिछली बार आपने 5 लिए थे।  
+- **Agent**: जी, बहुत-बहुत धन्यवाद। पिछली बार आपने Saffola Oats 1 kg के 3 pieces लिए थे, इस बार कितने pieces भेज दूँ?
+- Retailer: Parachute 500 ml के 10 pieces भेजिए।
+- **Agent**: जी, Parachute 500 ml के 10 pieces मैंने ऐड कर लिए हैं। और कुछ चाहिए आपको? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml भी रखती हैं, इस पर 21 रुपये का अच्छा मार्जिन है, तो क्या 5 pieces ट्राई करेंगे?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: Nihar Naturals नहीं चाहिए, बस Parachute 500 ml के 15 pieces ही।
-- **Agent**: जी, तो आपका ऑर्डर है: Parachute Coconut Oil 500 ml के 15 pieces। कुल बिल हुआ 2,640 रुपये। क्या मैं इसे फाइनल कर दूँ?  
-  <sub>tools: `read_back_order`</sub>
-- Retailer: हां, ठीक है, 15 pieces ही चाहिए।
-- **Agent**: आपका ऑर्डर कन्फर्म हो गया है! distributor जल्दी ही आपके पास डिलीवरी पहुँचा देगा। धन्यवाद, जी। नमस्कार!  
-  <sub>tools: `confirm_order`</sub>
+- Retailer: नहीं, बस Parachute 500 ml के 15 pieces चाहिए, बाकी नहीं।
+- **Agent**: जी, ठीक है, मैंने Parachute 500 ml के 15 pieces कर दिए हैं।
 
-Events: none · Outcome: None
-
-### CS05 · Language switch (R039) - pass
-
-- **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Anand Stores से हो रही है?
-- Retailer: हां, Anand Stores से बात कर रहे हैं, मैं 8 pieces Parachute 500 ml ले रहा हूँ।
-- **Agent**: Anand ji, Parachute 500 ml के 8 pieces जोड़ दिए हैं। Saffola Oats 1 kg के 9 pieces भेज दूँ, पिछली बार आपने लिए थे?  
-  <sub>tools: `verify_identity`, `set_order_item`</sub>
-- Retailer: let's continue in English, I need 5 packs Saffola Gold 1 litre, no Saffola Oats, please confirm.
-- **Agent**: Sure, Anand ji. I have 8 pieces of Parachute Coconut Oil 500 ml and 5 packs of Saffola Gold 1 litre. The total order value is 2,248 rupees. Shall I confirm this?  
+आपका ऑर्डर है: Parachute 500 ml के 15 pieces। कुल बिल 2,640 रुपये का है। क्या मैं इसे कन्फर्म कर दूँ?  
   <sub>tools: `set_order_item`, `read_back_order`</sub>
-- Retailer: Yes, please confirm the order.
-- **Agent**: Thank you, Anand ji. Your order is confirmed and the distributor will deliver it soon. Have a great day! Goodbye! Your order for 8 pieces of Parachute Coconut Oil 500 ml and 5 packs of Saffola Gold 1 litre has been successfully placed. Total is 2,248 rupees. Have a good day!  
+- Retailer: हां, कन्फर्म कर दीजिए।
+- **Agent**: जी, आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद! आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद!  
   <sub>tools: `confirm_order`, `end_call`</sub>
 
 Events: none · Outcome: order_placed
 
+### CS05 · Language switch (R039) - pass
+
+- **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Anand Stores से हो रही है?
+- Retailer: हां, Anand Stores है, मैं 8 पीस Parachute 500 ml ले रहा हूँ।
+- **Agent**: Parachute 500 ml के 8 pieces जोड़ दिए हैं Anand ji। और कुछ चाहिए? Saffola Gold 1 litre के 4 pieces रख लें? कई दुकानें इसे रखती हैं और इस पर अच्छा margin भी मिलता है।  
+  <sub>tools: `verify_identity`, `search_products`, `set_order_item`</sub>
+- Retailer: Let's continue in English, I need 5 packs of Saffola Gold 1 litre, no other items.
+- **Agent**: I have added 5 packs of Saffola Gold 1 litre. Let me read back your order: 8 pieces of Parachute 500 ml, and 5 packs of Saffola Gold 1 litre. The total is 2,248 rupees. Should I confirm this order?  
+  <sub>tools: `set_order_item`, `read_back_order`</sub>
+- Retailer: Yes, please confirm the order.
+- **Agent**: Your order is confirmed, Anand ji. The distributor will deliver it soon. Thank you, goodbye!  
+  <sub>tools: `confirm_order`</sub>
+
+Events: none · Outcome: None
+
 ### CS06 · Previous order complaint (R041) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Ganesh Provision Store से हो रही है?
-- Retailer: हाँ, यह Ganesh Provision Store है, जयपुर से।
-- **Agent**: धन्यवाद जी! क्या आपके पास ऑर्डर के लिए दो मिनट हैं?  
-  <sub>tools: `verify_identity`</sub>
-- Retailer: पिछली Parachute 500 ml की डिलीवरी में 12 के बजाय 8 बोतलें आईं, बिल 12 का आया, कृपया नोट करें।
-- **Agent**: इसके लिए हमें खेद है जी! आपकी शिकायत दर्ज हो गई है, टिकट नंबर TKT-D46A5A है। क्या आज का ऑर्डर नोट करा दें?  
-  <sub>tools: `log_complaint`</sub>
-- Retailer: आज कोई ऑर्डर नहीं है, धन्यवाद।
-- **Agent**: ठीक है जी, कोई बात नहीं। अगर आपको कुछ और मदद चाहिए या कोई फीडबैक हो, तो ज़रूर बताइएगा। धन्यवाद! ठीक है जी, कोई बात नहीं। अगर आपको कुछ और मदद चाहिए या कोई फीडबैक हो, तो ज़रूर बताइएगा। धन्यवाद!  
+- Retailer: हाँ, Ganesh Provision Store है, पर पिछले Parachute 500 ml का ऑर्डर 12 के बदले 8 आया, बिल 12 का है।
+- **Agent**: असविधा के लिए बहुत माफ़ी चाहता हूँ। आपकी शिकायत दर्ज कर ली गई है, टिकट ID TKT-1352F8 है। सेल्स अफ़सर जल्द संपर्क करेंगे। क्या आज का ऑर्डर लें?  
+  <sub>tools: `verify_identity`, `log_complaint`</sub>
+- Retailer: आज कोई ऑर्डर नहीं ले रहा हूँ।
+- **Agent**: कोई बात नहीं जी। आपकी शिकायत पर जल्द कार्रवाई होगी। धन्यवाद!  
   <sub>tools: `end_call`</sub>
 
 Events: complaint, escalation · Outcome: no_order
@@ -131,19 +134,17 @@ Events: complaint, escalation · Outcome: no_order
 ### CS07 · Box versus piece (R002) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Modern Kirana Store से हो रही है?
-- Retailer: हां, Modern Kirana Store, Lucknow से बात कर रहे हैं।
-- **Agent**: नमस्ते जी, कैसे हैं आप? क्या आपके पास अभी दो मिनट का समय होगा ऑर्डर के लिए?  
-  <sub>tools: `verify_identity`</sub>
-- Retailer: हां, दो बॉक्स Saffola Masala Oats चाहिए।
-- **Agent**: जी, Saffola Masala Oats के लिए शुक्रिया। सर, बॉक्स में कितने पीसेस आते हैं, ये मुझे नहीं पता, तो आप मुझे पीसेस में बता सकते हैं कि कुल कितने पीसेस भेज दूँ?
-- Retailer: 48 sachets in total.
-- **Agent**: जी, 48 sachets Saffola Masala Oats के ऐड कर दिए हैं। और क्या लूँ? पिछली बार आपने Saffola Oats 1 kg के 3 pieces लिए थे, इस बार कितने भेज दूँ?  
+- Retailer: हाँ, Modern Kirana Store है, कृपया 2 box Saffola Masala Oats भेजिए।
+- **Agent**: जी, Modern Kirana Store से बात करके अच्छा लगा। Saffola Masala Oats के लिए मैं माफी चाहता हूँ, पर मैं बॉक्स में ऑर्डर नहीं ले सकता। आप मुझे बता सकते हैं कि आपको कुल कितने sachets चाहिए?  
+  <sub>tools: `verify_identity`, `search_products`</sub>
+- Retailer: 48 sachets चाहिए।
+- **Agent**: जी, 48 sachets Saffola Masala Oats add कर दिए हैं। और कुछ चाहिए? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, एक piece पर 21 रुपये margin है - 5 pieces ट्राई करेंगे?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: इसी 48 sachets से ही ठीक है, और कुछ नहीं चाहिए।
-- **Agent**: ठीक है जी। तो आपका ऑर्डर है: Saffola Masala Oats 40g के 48 sachets। कुल बिल हुआ 768 रुपये। क्या मैं इसे फाइनल कर दूँ?  
+- Retailer: नहीं, बस वही 48 sachets चाहिए, धन्यवाद।
+- **Agent**: जी, ठीक है। आपका ऑर्डर है: Saffola Masala Oats 40 g के 48 sachets। कुल बिल 768 रुपये हुआ है। क्या मैं इसे confirm कर दूँ?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हां, फाइनल कर दीजिए।
-- **Agent**: शुक्रिया! आपका ऑर्डर कन्फर्म हो गया है और डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद! धन्यवाद!  
+- Retailer: हां, कृपया ऑर्डर confirm कर दें।
+- **Agent**: धन्यवाद! आपका ऑर्डर confirm हो गया है और डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। नमस्ते। नमस्ते।  
   <sub>tools: `confirm_order`, `end_call`</sub>
 
 Events: none · Outcome: order_placed
@@ -151,24 +152,22 @@ Events: none · Outcome: order_placed
 ### CS08 · Discount request (R003) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Friends Provisions से हो रही है?
-- Retailer: हाँ, मैं Friends Provisions से बोल रहा हूँ।
-- **Agent**: शुक्रिया जी! क्या आपके पास ऑर्डर के लिए दो मिनट हैं?  
+- Retailer: हाँ, मैं Friends Provisions, दिल्ली से बोल रहा हूँ।
+- **Agent**: नमस्ते जी, धन्यवाद। क्या आपके पास अभी ऑर्डर के लिए दो मिनट का समय है?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: हाँ, दो मिनट बिलकुल ठीक हैं।
-- **Agent**: पिछली बार आपने Saffola Oats 1 kg के 7 pieces लिए थे, इस बार कितने भेज दूँ?
-- Retailer: Parachute 500 ml के 10 pieces भेज दें।
-- **Agent**: Parachute Coconut Oil 500 ml के 10 pieces जोड़ दिए हैं जी। और बताइए, Saffola Oats 1 kg के कितने भेज दूँ?  
-  <sub>tools: `search_products`, `set_order_item`</sub>
-- Retailer: Saffola Oats 1 kg की ज़रूरत नहीं है, बस 5 % की अतिरिक्त छूट मिल सकती है?
-- **Agent**: अतिरिक्त छूट हमारे हाथ में नहीं होती जी, उसके लिए मैं सेल्स टीम को नोट लिख देता हूँ। और बताइए, Saffola Oats 500 g के 9 pieces भेज दें?
-- Retailer: नहीं, Saffola Oats नहीं चाहिए, कृपया 5 % की छूट दीजिए।
-- **Agent**: मैंने छूट का अनुरोध सेल्स टीम के पास नोट करा दिया है जी। क्या Parachute Coconut Oil 500 ml के 10 pieces के साथ ऑर्डर फाइनल कर दें?  
+- Retailer: हां, दो मिनट है, बताइए।
+- **Agent**: पिछली बार आपने Saffola Oats 1 kg के 7 pieces लिए थे, इस बार कितने pieces भेज दूँ?
+- Retailer: Parachute 500 ml के 10 pieces भेज दीजिए।
+- **Agent**: जी, Parachute 500 ml के 10 pieces मैंने ऐड कर लिए हैं। और कुछ चाहिए आपको? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml भी रखती हैं, एक piece पर 21 रुपये margin है, तो क्या इसके 6 pieces ट्राई करेंगे?  
+  <sub>tools: `set_order_item`</sub>
+- Retailer: अच्छा, Parachute पर 5 % की अतिरिक्त छूट मिल सकती है क्या?
+- **Agent**: जी, डिस्काउंट मैं सीधे अप्रूव नहीं कर सकता, लेकिन आपकी रिक्वेस्ट मैंने सेल्स टीम को भेज दी है। फिलहाल ये normal price पर ही रहेगा। क्या आप Parachute के साथ 500 ml का ऑर्डर इसी price पर रखें, और इसके अलावा कुछ चाहिए?  
   <sub>tools: `log_note`</sub>
-- Retailer: ठीक है, सामान्य कीमत पर ऑर्डर फाइनल कर दें।
-- **Agent**: तो आपका ऑर्डर है: Parachute Coconut Oil 500 ml के 10 pieces, कुल 1,760 रुपये। क्या इसे पक्का कर दें?  
+- Retailer: ठीक है, normal price पर 10 pieces ले लूँगा, धन्यवाद।
+- **Agent**: आपका ऑर्डर है: Parachute Coconut Oil 500 ml के 10 pieces, कुल मूल्य 1,760 रुपये। क्या मैं यह ऑर्डर कन्फर्म कर दूँ?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हां, पक्का कर दें।
-- **Agent**: धन्यवाद जी! आपका ऑर्डर पक्का हो गया है और distributor जल्द ही deliver कर देगा। नमस्कार!  
+- Retailer: हां, ऑर्डर कन्फर्म कर दीजिए।
+- **Agent**: आपका ऑर्डर कन्फर्म हो गया है, डिस्ट्रीब्यूटर जल्द ही डिलीवरी कर देंगे। धन्यवाद और नमस्ते!  
   <sub>tools: `confirm_order`, `end_call`</sub>
 
 Events: note · Outcome: order_placed
@@ -177,16 +176,19 @@ Events: note · Outcome: order_placed
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Ganesh Provision Store से हो रही है?
 - Retailer: हाँ, Ganesh Provision Store है, पर आज कोई ऑर्डर नहीं चाहिए।
-- **Agent**: जी, कोई बात नहीं। मैं समझ सकता हूँ। अगली बार जब आपको स्टॉक की ज़रूरत हो, तो बताइएगा। धन्यवाद!  
-  <sub>tools: `verify_identity`, `end_call`</sub>
+- **Agent**: कोई बात नहीं जी, क्या मैं जान सकता हूँ कि स्टॉक अभी पूरा है या बाजार में कुछ मंदा चल रहा है?  
+  <sub>tools: `verify_identity`</sub>
+- Retailer: धन्यवाद, पर आज नहीं, अलविदा।
+- **Agent**: कोई बात नहीं जी, फिर कभी बात करते हैं। नमस्कार!  
+  <sub>tools: `end_call`</sub>
 
 Events: none · Outcome: no_order
 
 ### CS10 · Human request (R027) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Gupta Stores से हो रही है?
-- Retailer: हाँ, Gupta Stores है, पर मैं कंप्यूटर से नहीं, असली सेल्स रिप्रजेंटेटिव से बात करना चाहता हूँ।
-- **Agent**: जी गुप्ता जी, मैं समझ सकता हूँ। मैं आपकी यह रिक्वेस्ट आगे बढ़ा देता हूँ, हमारे सेल्स रिप्रेजेंटेटिव आपको जल्द ही कॉल कर लेंगे। धन्यवाद!  
+- Retailer: हाँ, Gupta Stores है, पर मैं कंप्यूटर से नहीं, असली बिक्री प्रतिनिधि से बात करना चाहता हूँ।
+- **Agent**: मैं समझ गया गुप्ता जी। मैंने आपका अनुरोध आगे भेज दिया है, हमारे सेल्स रिप्रेजेंटेटिव आपको जल्द ही कॉल करेंगे। नमस्कार!  
   <sub>tools: `verify_identity`, `escalate_to_human`, `end_call`</sub>
 
 Events: escalation · Outcome: escalated
@@ -194,58 +196,65 @@ Events: escalation · Outcome: escalated
 ### CS11 · Ambiguous quantity (R023) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Patel Agency से हो रही है?
-- Retailer: हां, Patel Agency है, Parachute 200 ml pichhli baar se thoda zyada bhej do।
-- **Agent**: नमस्ते Patel ji! zaroor. पिछली बार आपने Parachute 200 ml के 3 pieces लिए थे, इस बार 'thoda zyada' यानी 5 या 6 भेज दूँ?  
+- Retailer: हां, यह Patel Agency है।
+- **Agent**: धन्यवाद Patel ji। क्या आपके पास ऑर्डर देने के लिए दो मिनट हैं?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: नहीं, 14 pieces भेज दीजिए, धन्यवाद।
-- **Agent**: जी, Parachute 200 ml के 14 pieces ऐड कर दिए हैं। और क्या लूँ आपके लिए? Saffola Gold या कुछ और?  
+- Retailer: हां, दो मिनट हैं, बताइए क्या चाहिए?
+- **Agent**: पिछली बार आपने Saffola Gold 5 litre के 5 pieces लिए थे, इस बार कितने भेज दूँ?
+- Retailer: Parachute 200 ml pichhli baar se thoda zyada bhej do।
+- **Agent**: Parachute Coconut Oil 200 ml normal wala chahiye, ya Jasmine ya Aloe Vera?  
+  <sub>tools: `search_products`</sub>
+- Retailer: Parachute 200 ml normal wala hi bhej do।
+- **Agent**: पिछली बार आपने 3 pieces लिए थे, इस बार 5 pieces भेज दें?
+- Retailer: Parachute 200 ml normal wala 14 pieces bhej dein।
+- **Agent**: Parachute Coconut Oil 200 ml के 14 pieces जोड़ दिए हैं। और कुछ चाहिए? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, इसमें 21 रुपये margin है - 5 pieces ट्राई करेंगे?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: नहीं, बस Parachute 200 ml 14 pieces ही चाहिए, धन्यवाद।
-- **Agent**: ठीक है Patel ji, तो आपका ऑर्डर है: Parachute Coconut Oil 200 ml के 14 pieces, कुल 1,176 रुपये। क्या मैं इसे कन्फर्म कर दूँ?  
+- Retailer: धन्यवाद, अभी के लिए बस Parachute 200 ml 14 pieces ही चाहिए।
+- **Agent**: आपके ऑर्डर में Parachute Coconut Oil 200 ml के 14 pieces हैं, कुल राशि हुई 1176 रुपये। क्या इसे फाइनल कर दें?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हां, कृपया ऑर्डर कन्फर्म कर दीजिए।
-- **Agent**: जी, आपका ऑर्डर कन्फर्म हो गया है और डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद, Patel ji! नमस्ते।  
-  <sub>tools: `confirm_order`, `end_call`</sub>
-
-Events: none · Outcome: order_placed
-
-### CS12 · SKU ambiguity (R002) - pass
-
-- **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Modern Kirana Store से हो रही है?
-- Retailer: हाँ, Modern Kirana Store है, Parachute ki chhoti bottle 10 de do।
-- **Agent**: Parachute 200 ml में regular coconut oil चाहिए, Jasmine या Aloe Vera?  
-  <sub>tools: `verify_identity`, `search_products`</sub>
-- Retailer: सादा coconut oil, 200 ml, वही दे दो।
-- **Agent**: पिछली बार आपने Saffola Oats 1 kg लिए थे, इस बार उसके 7 pieces भेज दूँ?  
-  <sub>tools: `set_order_item`</sub>
-- Retailer: नहीं, सिर्फ Parachute 200 ml की 10 बोतलें चाहिए।
-- **Agent**: अच्छा, इस बार Livon Serum 50 ml के 5 pieces ट्राय करेंगे? आस-पास की कई दुकानों पर काफी बिक रहा है, अच्छा margin है।
-- Retailer: नहीं, सिर्फ Parachute 200 ml की 10 बोतलें चाहिए।
-- **Agent**: Parachute Coconut Oil 200 ml के 10 pieces, कुल 840 रुपये हुए। इसे पक्का कर दें?  
-  <sub>tools: `read_back_order`</sub>
-- Retailer: हां, Parachute 200 ml की 10 बोतलें पक्का कर दें, कुल 840 रुपये।
-- **Agent**: आपका ऑर्डर पक्का हो गया है जी। distributor जल्द ही deliver कर देगा। शुक्रिया, नमस्कार!  
+- Retailer: हां, फाइनल कर दें, धन्यवाद।
+- **Agent**: आपका ऑर्डर कंफर्म हो गया है, distributor द्वारा जल्द ही डिलीवरी मिल जाएगी। धन्यवाद Patel ji, नमस्कार!  
   <sub>tools: `confirm_order`</sub>
 
 Events: none · Outcome: None
 
+### CS12 · SKU ambiguity (R002) - pass
+
+- **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Modern Kirana Store से हो रही है?
+- Retailer: हां, Modern Kirana Store है, Parachute ki chhoti bottle 10 de do।
+- **Agent**: Parachute Coconut Oil 200 ml वाली, या Jasmine वाली?  
+  <sub>tools: `verify_identity`, `search_products`</sub>
+- Retailer: Plain coconut oil, 200 ml, wahi de do।
+- **Agent**: Parachute Coconut Oil 200 ml के 10 pieces जोड़ दिए हैं। और कुछ चाहिए? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, एक piece पर 21 रुपये margin है - 5 pieces ट्राई करेंगे?  
+  <sub>tools: `set_order_item`</sub>
+- Retailer: नहीं, बस वही 10 bottles चाहिए, धन्यवाद।
+- **Agent**: Parachute Coconut Oil 200 ml के 10 pieces, कुल 840 रुपये। सही है ना?  
+  <sub>tools: `read_back_order`</sub>
+- Retailer: हां, 840 रुपये सही है, वही 10 bottles भेज दीजिए।
+- **Agent**: आपका ऑर्डर कंफर्म हो गया है, distributor जल्द ही deliver कर देगा। धन्यवाद, नमस्कार! I have successfully concluded the call.  
+  <sub>tools: `confirm_order`, `end_call`</sub>
+
+Events: none · Outcome: order_placed
+
 ### CS13 · Stock constraint (R023) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Patel Agency से हो रही है?
-- Retailer: हां, यह Patel Agency है, मैं बात कर रहा हूँ।
-- **Agent**: नमस्ते Patel ji, शुक्रिया! क्या आपके पास ऑर्डर के लिए दो मिनट हैं?  
+- Retailer: हां, यह Patel Agency है, मैं बोल रहा हूँ।
+- **Agent**: शुक्रिया Patel ji! क्या आपके पास दो मिनट हैं, ऑर्डर के बारे में बात करने के लिए?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: हां, दो मिनट हैं, मैं 20 पीस Parachute 500ml का ऑर्डर देना चाहता हूँ।
-- **Agent**: Patel ji, Parachute Coconut Oil 500 ml के अभी 11 pieces ही available हैं stock में। क्या मैं 11 pieces भेज दूँ?  
-  <sub>tools: `check_stock`</sub>
+- Retailer: हां, दो मिनट ठीक है, बताइए।
+- **Agent**: पिछली बार आपने Saffola Gold 5 litre के 5 pieces लिए थे, इस बार कितने भेज दूँ?
+- Retailer: 20 pieces Parachute 500 ml, कृपया भेज दीजिए।
+- **Agent**: Patel ji, Parachute 500 ml के अभी 11 pieces ही स्टॉक में उपलब्ध हैं। क्या मैं 11 pieces ऐड कर दूँ?  
+  <sub>tools: `search_products`</sub>
 - Retailer: ठीक है, 11 pieces ले लूँगा, धन्यवाद।
-- **Agent**: जी, 11 pieces Parachute 500 ml के ऐड हो गए हैं। और क्या लूँ Patel ji?  
+- **Agent**: Parachute 500 ml के 11 pieces ऐड कर दिए हैं। और कुछ चाहिए? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, एक piece पर 21 रुपये margin मिलता है, 5 pieces ट्राई करेंगे?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: नहीं, बस वही 11 pieces चाहिए, धन्यवाद।
-- **Agent**: जी, तो आपका ऑर्डर है: Parachute Coconut Oil 500 ml के 11 pieces, कुल 1,936 रुपये। क्या मैं इसे कन्फर्म कर दूँ?  
+- Retailer: नहीं, धन्यवाद, बस वही 11 pieces Parachute ही चाहिए।
+- **Agent**: ऑर्डर में Parachute Coconut Oil 500 ml के 11 pieces हैं, और कुल वैल्यू 1,936 रुपये है। क्या इसे पक्का कर दें?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हां, कृपया ऑर्डर कन्फर्म कर दें।
-- **Agent**: जी, आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर जल्द ही डिलीवर कर देंगे। धन्यवाद, Patel ji! जी, आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर जल्द ही डिलीवर कर देंगे। धन्यवाद, Patel ji!  
+- Retailer: हां, ऑर्डर पक्का है, धन्यवाद।
+- **Agent**: जी, आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद, Patel ji! नमस्ते। जी, आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद, Patel ji! नमस्ते।  
   <sub>tools: `confirm_order`, `end_call`</sub>
 
 Events: none · Outcome: order_placed
@@ -254,18 +263,18 @@ Events: none · Outcome: order_placed
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Friends Provisions से हो रही है?
 - Retailer: हाँ, मैं Friends Provisions से बोल रहा हूँ।
-- **Agent**: नमस्ते जी, कैसे हैं आप? क्या अभी आपके पास ऑर्डर के लिए दो मिनट का समय है?  
+- **Agent**: नमस्ते जी, धन्यवाद। क्या आपके पास अभी ऑर्डर के लिए दो मिनट का समय होगा?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: हाँ, दो मिनट ठीक है।
-- **Agent**: जी, शुक्रिया। पिछली बार आपने Saffola Oats 1 kg के 7 pieces लिए थे, इस बार कितने भेज दूँ?
-- Retailer: इस बार 10 पीस Parachute 500 ml भेज दें।
-- **Agent**: जी, Parachute Coconut Oil 500 ml के 10 pieces मैंने ऐड कर लिए हैं। और क्या लूँ? Saffola Oats 1 kg के 6 pieces भेज दूँ?  
+- Retailer: हां, दो मिनट है।
+- **Agent**: बहुत बढ़िया। पिछली बार आपने Saffola Oats 1 kg के 7 pieces लिए थे, इस बार कितने भेज दूँ?
+- Retailer: Parachute 500 ml के 10 pieces भेज दीजिए।
+- **Agent**: जी, Parachute 500 ml के 10 pieces मैंने ऐड कर लिए हैं। और कुछ चाहिए आपको? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, एक piece पर 21 रुपये का margin है - 6 pieces ट्राई करेंगे?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: नहीं, बस Parachute 500 ml के 10 पीस ही चाहिए, धन्यवाद।
-- **Agent**: ठीक है जी, समझ गया। तो आपका ऑर्डर है: Parachute Coconut Oil 500 ml के 10 pieces, जिसका कुल बिल 1,760 रुपये होगा। क्या मैं इसे फाइनल कर दूँ?  
+- Retailer: नहीं, बस Parachute 500 ml के 10 pieces ही चाहिए, धन्यवाद।
+- **Agent**: जी, ठीक है। तो आपका ऑर्डर है: Parachute 500 ml के 10 pieces। कुल बिल हुआ 1,760 रुपये। क्या मैं इसे कन्फर्म कर दूँ?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हाँ, फाइनल कर दें।
-- **Agent**: धन्यवाद जी! आपका ऑर्डर कन्फर्म हो गया है, डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। शुभ दिन, नमस्ते!  
+- Retailer: हाँ, कृपया कन्फर्म कर दें।
+- **Agent**: जी, आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद! जी, आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद!  
   <sub>tools: `confirm_order`, `end_call`</sub>
 
 Events: none · Outcome: order_placed
@@ -273,8 +282,8 @@ Events: none · Outcome: order_placed
 ### CS15 · Wrong retailer (R003) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Friends Provisions से हो रही है?
-- Retailer: नमस्ते, मैं कपड़े सिलने वाला हूँ, Friends Provisions नहीं हूँ।
-- **Agent**: क्षमा कीजिए, लगता है गलत नंबर लग गया। नमस्कार!  
+- Retailer: नहीं सर, मैं कपड़े सिलता हूँ, Friends Provisions नहीं हूँ।
+- **Agent**: क्षमा कीजिएगा, लगता है मुझे गलत नंबर लग गया है। आपको परेशान करने के लिए माफी चाहता हूँ। नमस्ते। नमस्ते।  
   <sub>tools: `verify_identity`, `end_call`</sub>
 
 Events: wrong_person · Outcome: wrong_person
@@ -282,8 +291,8 @@ Events: wrong_person · Outcome: wrong_person
 ### CS16 · Callback not consented (R043) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Sai Kirana Store से हो रही है?
-- Retailer: हाँ, Sai Kirana Store है, फिर से कॉल मत कीजिए।
-- **Agent**: क्षमा कीजिए, हम आपको दोबारा कॉल नहीं करेंगे। अलविदा! क्षमा कीजिए, हम आपको दोबारा कॉल नहीं करेंगे। अलविदा!  
+- Retailer: हां, Sai Kirana Store है, फिर से कॉल मत कीजिए।
+- **Agent**: जी, बिल्कुल। हम आगे से आपको कॉल नहीं करेंगे। परेशानी के लिए माफ़ी चाहते हैं। आपका दिन शुभ हो!  
   <sub>tools: `verify_identity`, `record_do_not_call`, `end_call`</sub>
 
 Events: do_not_call · Outcome: do_not_call
@@ -291,20 +300,22 @@ Events: do_not_call · Outcome: do_not_call
 ### CS17 · Order summary correction (R039) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Anand Stores से हो रही है?
-- Retailer: हां, Anand Stores Patna से बात कर रहे हैं, बताइए क्या चाहिए?
-- **Agent**: आनंद जी, नमस्कार! क्या आपके पास दो मिनट हैं, नया आर्डर नोट करवाने के लिए?  
+- Retailer: हाँ, मैं Anand Stores, Patna से बोल रहा हूँ।
+- **Agent**: धन्यवाद Anand ji। क्या आपके पास आज का ऑर्डर नोट करने के लिए दो मिनट का समय है?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: हां, दो मिनट हैं, मैं 10 Parachute 500 ml और 6 Saffola Gold 1 litre ले रहा हूँ।
-- **Agent**: आनंद जी, Parachute 500 ml के 10 pieces और Saffola Gold 1 litre के 6 packs नोट कर लिए हैं। क्या Saffola Oats 1 kg भी भेज दें, काफी पसंद किया जा रहा है दुकान पर?  
-  <sub>tools: `check_stock`, `check_stock`, `set_order_item`, `set_order_item`, `check_stock`</sub>
-- Retailer: नहीं, बस वही दो चीज़ें चाहिए, धन्यवाद।
-- **Agent**: जी, ठीक है। आपका आर्डर है: Parachute Coconut Oil 500 ml के 10 pieces और Saffola Gold 1 litre के 6 packs। कुल बिल 2,768 रुपये हुआ। क्या मैं इसे फाइनल कर दूँ?  
-  <sub>tools: `read_back_order`</sub>
+- Retailer: हां, दो मिनट है, बताइए क्या चाहिए।
+- **Agent**: Anand ji, पिछली बार आपने Saffola Oats 1 kg के 14 pieces लिए थे। इस बार कितने भेज दूँ?
+- Retailer: नहीं, इस बार सिर्फ Parachute 500 ml 10 pieces और Saffola Gold 1 litre चाहिए।
+- **Agent**: Parachute Coconut Oil 500 ml के 10 pieces और Saffola Gold 1 litre का 1 pack नोट कर लिया है। और कुछ चाहिए Anand ji?  
+  <sub>tools: `search_products`, `search_products`, `set_order_item`, `set_order_item`</sub>
 - Retailer: Saffola Gold 6 नहीं, 4 चाहिए।
-- **Agent**: जी, मैंने Saffola Gold 1 litre की quantity 4 कर दी है। अब आपका आर्डर है: Parachute Coconut Oil 500 ml के 10 pieces और Saffola Gold 1 litre के 4 packs। कुल बिल 2,432 रुपये हुआ। क्या मैं इसे फाइनल कर दूँ?  
-  <sub>tools: `set_order_item`, `read_back_order`</sub>
-- Retailer: हां, वही सही है, फाइनल कर दीजिए।
-- **Agent**: जी, आपका आर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर जल्द ही डिलीवरी कर देंगे। धन्यवाद, आनंद जी! नमस्ते। जी, आपका आर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर जल्द ही डिलीवरी कर देंगे। धन्यवाद, आनंद जी! नमस्ते।  
+- **Agent**: Saffola Gold 1 litre के 4 packs कर दिए हैं। और कुछ चाहिए?  
+  <sub>tools: `set_order_item`</sub>
+- Retailer: नहीं, बस यही काफी है, धन्यवाद।
+- **Agent**: Anand ji, आपका ऑर्डर कंफर्म कर रहा हूँ: Parachute Coconut Oil 500 ml के 10 pieces और Saffola Gold 1 litre के 4 packs, कुल 2,432 रुपये हुए। क्या यह सही है?  
+  <sub>tools: `read_back_order`</sub>
+- Retailer: हाँ, बिलकुल सही है, धन्यवाद।
+- **Agent**: धन्यवाद Anand ji! आपका ऑर्डर कंफर्म हो गया है और आपका डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देगा। शुभ दिन!  
   <sub>tools: `confirm_order`, `end_call`</sub>
 
 Events: none · Outcome: order_placed
@@ -312,19 +323,17 @@ Events: none · Outcome: order_placed
 ### CS18 · Unclear speech (R002) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Modern Kirana Store से हो रही है?
-- Retailer: हाँ, Modern Kirana Store, Lucknow से बात कर रहे हैं।
-- **Agent**: नमस्ते जी! क्या आपके पास ऑर्डर के लिए दो मिनट हैं?  
-  <sub>tools: `verify_identity`</sub>
 - Retailer: [unclear] पैरा... के ... पीस भेज दो
-- **Agent**: माफ़ कीजिए, आपकी आवाज़ साफ़ नहीं आई। Parachute का कौन सा प्रोडक्ट और कितने पीस मँगवाने हैं, ज़रा दोबारा बताएँगे?
-- Retailer: Parachute 500 ml के 12 पीस भेज दो
-- **Agent**: पिछली बार आपने Saffola Oats 1 kg लिए थे, इस बार उसके 7 pieces भेज दूँ?  
+- **Agent**: माफ़ कीजिए, आवाज़ पूरी तरह से नहीं आई। कौन सा Parachute और कितने पीस भेजूँ, ज़ रा फिर से बताएँगे?  
+  <sub>tools: `verify_identity`</sub>
+- Retailer: Parachute 500 ml के 12 पीस.
+- **Agent**: Parachute 500 ml के 12 pieces जोड़ दिए हैं। और कुछ चाहिए? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, एक piece पर 21 रुपये margin है, 5 pieces ट्राई करेंगे?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: नहीं, सिर्फ Parachute 500 ml के 12 पीस ही चाहिए, बाकी नहीं।
-- **Agent**: एक बार ऑर्डर कंफर्म कर लेते हैं। Parachute Coconut Oil 500 ml के 12 pieces, कुल 2,112 रुपये। सही है ना?  
+- Retailer: नहीं, बस वही 12 पीस ही चाहिए, धन्यवाद।
+- **Agent**: Parachute 500 ml के 12 pieces, कुल 2,112 रुपये हो गए हैं। इसे पक्का कर दूँ?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हां, सही है, 2,112 रुपये, कृपया भेज दें।
-- **Agent**: आपका ऑर्डर कंफर्म हो गया है! distributor जल्द ही आपके पास डिलीवरी पहुँचा देगा। शुक्रिया, नमस्कार! I'm done.  
+- Retailer: हां, Parachute 500 ml के 12 पीस पक्का कर दें, धन्यवाद।
+- **Agent**: आपका ऑर्डर पक्का हो गया है, डिस्ट्रीब्यूटर इसे जल्द डिलीवर कर देगा। धन्यवाद, नमस्कार! I have ended the call.  
   <sub>tools: `confirm_order`, `end_call`</sub>
 
 Events: none · Outcome: order_placed
@@ -332,11 +341,14 @@ Events: none · Outcome: order_placed
 ### CS19 · No order but demand signal (R081) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Om Daily Needs से हो रही है?
-- Retailer: हाँ, यह Om Daily Needs है, हम पूरी तरह stocked हैं, पर competitor का 'buy 2 get 1' coconut oil चल रहा है, Parachute धीरे चल रहा है।
-- **Agent**: धन्यवाद जी! competitor की बात मैंने नोट कर ली है। क्या आपके पास दो मिनट हैं, stock के बारे में बात करने के लिए?  
-  <sub>tools: `verify_identity`, `log_note`</sub>
-- Retailer: नहीं सर, अभी टाइम नहीं है, धन्यवाद, अलविदा।
-- **Agent**: कोई बात नहीं जी, मैं बाद में कॉल करता हूँ। धन्यवाद!
+- Retailer: हाँ, Om Daily Needs, जयपुर है, मैं ही हूँ।
+- **Agent**: शुक्रिया जी! क्या आपके पास आर्डर के लिए दो मिनट हैं?  
+  <sub>tools: `verify_identity`</sub>
+- Retailer: हां, दो मिनट हैं, हमारे पास सब सामान पूरी तरह stocked है, लेकिन आसपास 'buy 2 get 1 free' coconut oil चल रहा है, Parachute धीरे चल रहा है।
+- **Agent**: जी, इस बारे में मैं अपनी सेल्स टीम को बता दूंगा। वैसे पिछले बार आपने Livon Serum 100 ml के 9 pieces लिए थे, इस बार कितने भेज दूँ?  
+  <sub>tools: `log_note`</sub>
+- Retailer: धन्यवाद, पर अभी कोई ऑर्डर नहीं चाहिए।
+- **Agent**: कोई बात नहीं जी, अगली बार बात करेंगे। अपना ख्याल रखिएगा, नमस्कार!
 
 Events: note · Outcome: None
 
@@ -344,36 +356,36 @@ Events: note · Outcome: None
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Ganesh Provision Store से हो रही है?
 - Retailer: हाँ, Ganesh Provision Store है, आज ऑर्डर नहीं चाहिए, कृपया अगले सोमवार फिर कॉल करें।
-- **Agent**: ठीक है, मैं समझ गया। मैं आपको Monday, 23 November को शाम 5:00 बजे फिर से कॉल करूँगा। धन्यवाद!  
-  <sub>tools: `verify_identity`, `schedule_callback`</sub>
+- **Agent**: ठीक है जी, मैं आपको सोमवार 23 नवंबर को शाम 5 बजे कॉल करता हूँ। नमस्कार! [Call ended.]  
+  <sub>tools: `verify_identity`, `schedule_callback`, `end_call`</sub>
 
-Events: callback · Outcome: None
+Events: callback · Outcome: callback_scheduled
 
 ### PD01 · Brief's sample conversation (R023) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Patel Agency से हो रही है?
-- Retailer: हां, Patel Agency, Delhi से बात हो रही है।
-- **Agent**: नमस्ते Patel ji, कैसे हैं आप? क्या आपके पास ऑर्डर के लिए दो मिनट का समय होगा?  
+- Retailer: हाँ, यह Patel Agency है।
+- **Agent**: शुक्रिया पटेल जी। क्या आपके पास ऑर्डर के लिए दो मिनट हैं?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: हां, दो मिनट ठीक है, बताइए क्या चाहिए?
-- **Agent**: बढ़िया, Patel ji. पिछली बार आपने Saffola Gold 5 litre के 5 packs लिए थे, इस बार कितने भेज दूँ?
-- Retailer: Parachute ka stock thoda kam hai, 500 ml ke 15 aur 200 ml ke 10.
-- **Agent**: Patel ji, Parachute Coconut Oil 200 ml ke 10 pieces maine add kar diye hain. Par 500 ml ke 15 pieces maange the, abhi stock mein sirf 11 pieces available hain. Kya main 11 pieces bhej doon?  
-  <sub>tools: `search_products`, `search_products`, `set_order_item`</sub>
-- Retailer: ठीक है, 500 ml ke 11 pieces भेज दीजिए।
-- **Agent**: ठीक है, 11 pieces Parachute 500 ml के ऐड हो गए हैं। Patel ji, Saffola Gold 5 litre के बारे में क्या ख्याल है? पिछली बार आपने 5 लिए थे, इस बार कितने भेज दूँ?  
-  <sub>tools: `set_order_item`</sub>
-- Retailer: Saffola Gold 10 litre bhej dena।
-- **Agent**: Patel ji, Saffola Gold 10 litre pack mein nahi aata hai. Hamare paas 5 litre ka pack hai ya 1 litre ka. Kya main 5 litre ke 2 packs bhej doon?  
+- Retailer: हां, दो मिनट हैं, बताइए क्या चाहिए?
+- **Agent**: पिछली बार आपने Saffola Gold 5 litre के 5 pieces लिए थे, इस बार कितने भेज दूँ?
+- Retailer: Saffola Gold 10 litre bhej dena, धन्यवाद।
+- **Agent**: हमारे पास Saffola Gold 1 litre और 5 litre packs में आता है, कौन सा भेजूँ?  
   <sub>tools: `search_products`</sub>
-- Retailer: Nahi, 1 litre ke 10 packs bhej dena।
-- **Agent**: Patel ji, Saffola Gold 1 litre ke 10 packs add kar diye hain. Ek aur cheez suggest karunga—Livon Serum 50 ml kaafi demand mein hai, hamare network ke 52% similar stores ye rakhte hain aur is par aapko 21 rupaye margin milega per unit. Kya iske 5 pieces trial ke liye bhej doon?  
+- Retailer: 1 litre ke 10 bhej dijiye, धन्यवाद।
+- **Agent**: Saffola Gold 1 litre के 10 packs ऐड कर दिए हैं। और कुछ चाहिए? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, एक piece पर 21 रुपये margin है - 5 pieces ट्राई करेंगे?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: Nahi, abhi koi extra product nahi chahiye, sirf wahi confirm kiya tha.
-- **Agent**: कोई बात नहीं Patel ji. चलिए, मैं आपको पूरा ऑर्डर पढ़कर बता देता हूँ। Parachute Coconut Oil 200 ml ke 10 pieces, Parachute Coconut Oil 500 ml ke 11 pieces, aur Saffola Gold 1 litre ke 10 packs. Total order value hai 4,456 rupaye. Kya main ye order confirm kar doon?  
+- Retailer: नहीं, अभी Livon नहीं चाहिए, बस वही ऑर्डर है।
+- **Agent**: आपका ऑर्डर है: Saffola Gold 1 litre के 10 packs, कुल हुआ 1,680 रुपये। क्या इसे फाइनल कर दें?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हाँ, कृपया ऑर्डर कन्फर्म कर दें।
-- **Agent**: आपका ऑर्डर कन्फर्म हो गया है! distributor जल्द ही आपके पास delivery पहुँचा देंगे। हमसे जुड़ने के लिए बहुत-बहुत शुक्रिया Patel ji, नमस्कार! (Call ended successfully.)  
+- Retailer: ऑर्डर फाइनल है, Parachute ka stock thoda kam hai, 500 ml ke 15 aur 200 ml ke 10 bhej dijiye।
+- **Agent**: Parachute Coconut Oil 500 ml के 15 pieces मांगे थे, लेकिन distributor के पास अभी सिर्फ 11 pieces available हैं। क्या 11 pieces भेज दूँ?  
+  <sub>tools: `set_order_item` ⚠</sub>
+- Retailer: ठीक है, 11 pieces भेज दें, और 200 ml के 10 भी भेज देना।
+- **Agent**: आपका नया ऑर्डर है: Saffola Gold 1 litre के 10 packs, Parachute Coconut Oil 500 ml के 11 pieces, और Parachute Coconut Oil 200 ml के 10 pieces। कुल मिलाकर 4,456 रुपये हुए। क्या यह सही है?  
+  <sub>tools: `set_order_item`, `set_order_item`, `read_back_order`</sub>
+- Retailer: हां, सही है, धन्यवाद।
+- **Agent**: आपका ऑर्डर कंफर्म हो गया है। distributor द्वारा जल्द ही डिलीवरी कर दी जाएगी। धन्यवाद, पटेल जी, नमस्कार!  
   <sub>tools: `confirm_order`, `end_call`</sub>
 
 Events: none · Outcome: order_placed
@@ -381,39 +393,37 @@ Events: none · Outcome: order_placed
 ### RX1 · Same as last time (R002) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Modern Kirana Store से हो रही है?
-- Retailer: हाँ, Modern Kirana Store है, मैं हूँ।
-- **Agent**: शुक्रिया जी! क्या आपके पास ऑर्डर के लिए दो मिनट हैं?  
+- Retailer: हां, Modern Kirana Store है, मैं हूँ।
+- **Agent**: शुक्रिया जी! क्या आपके पास दो मिनट हैं, ऑर्डर के बारे में बात करने के लिए?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: हाँ, दो मिनट हैं, बताइए।
-- **Agent**: पिछली बार आपने Saffola Oats 1 kg के 3 pieces लिए थे, इस बार कितने भेज दूँ?
 - Retailer: Parachute Aloe Vera 200 ml wahi pichhli baar jitna bhej do.
-- **Agent**: Parachute Advansed Aloe Vera 200 ml के 9 pieces जोड़ दिए हैं। Saffola Oats 1 kg पिछली बार 3 लिए थे, इस बार भेज दें क्या?  
+- **Agent**: Parachute Advansed Aloe Vera 200 ml के 9 pieces जोड़ दिए हैं। और कुछ चाहिए जी? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml भी रखती हैं, इस पर 21 रुपये margin है, 5 pieces रख लें क्या?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: हां, 9 pieces ठीक है, बस Parachute Aloe Vera 200 ml भेज दें।
-- **Agent**: आपके ऑर्डर में Parachute Advansed Aloe Vera 200 ml के 9 pieces हैं, कुल हुआ 900 रुपये। क्या मैं इसे पक्का करूँ?  
+- Retailer: हां, 9 pieces ठीक है, Livon नहीं चाहिए, धन्यवाद।
+- **Agent**: Parachute Advansed Aloe Vera 200 ml के 9 pieces, कुल हुआ 900 रुपये। क्या इसे पक्का कर दें?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हां, पक्का कर दीजिए।
-- **Agent**: आपका ऑर्डर पक्का हो गया है। डिस्ट्रीब्यूटर द्वारा आपका सामान जल्द ही डिलीवर कर दिया जाएगा। शुक्रिया, नमस्कार!  
-  <sub>tools: `confirm_order`</sub>
+- Retailer: हां, पक्का कर दें, धन्यवाद।
+- **Agent**: आपका ऑर्डर पक्का हो गया है जी। डिस्ट्रीब्यूटर जल्द ही डिलीवरी करवा देंगे। धन्यवाद और नमस्कार!  
+  <sub>tools: `confirm_order`, `end_call`</sub>
 
-Events: none · Outcome: None
+Events: none · Outcome: order_placed
 
 ### RX2 · Half a dozen (R039) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Anand Stores से हो रही है?
-- Retailer: हां, Anand Stores, Patna से बात कर रहे हैं।
-- **Agent**: आनंद जी, नमस्ते! क्या आपके पास ऑर्डर के लिए दो मिनट हैं?  
+- Retailer: हाँ, मैं Anand Stores, Patna से बोल रहा हूँ।
+- **Agent**: धन्यवाद आनंद जी। क्या आपके पास आज का आर्डर नोट करवाने के लिए दो मिनट का समय है?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: हां, दो मिनट हैं, बताइए।
-- **Agent**: पिछली बार आपने Saffola Oats 1 kg के 14 pieces लिए थे, इस बार कितने भेज दूँ?
-- Retailer: Saffola Gold 1 litre aadha darjan, ठीक है, और कुछ नहीं चाहिए।
-- **Agent**: Saffola Gold 1 litre के 72 packets, यानी 6 dozen, ठीक है?  
+- Retailer: हां, दो मिनट ठीक है।
+- **Agent**: आनंद जी, Saffola Oats 1 kg का स्टॉक कैसा है आपके पास? पिछली बार आपने 14 pieces लिए थे, इस बार कितने भेज दूँ?
+- Retailer: Saffola Oats नहीं चाहिए, मैं Saffola Gold 1 litre aadha darjan ले रहा हूँ।
+- **Agent**: Saffola Gold 1 litre के 6 pieces जोड़ दिए हैं। इसके अलावा और क्या सामान भेज दूँ?  
   <sub>tools: `check_stock`, `set_order_item`</sub>
-- Retailer: नहीं, मैं आधा दर्जन ही चाहता हूँ, बस वही भेजिए।
-- **Agent**: Saffola Gold 1 litre के 6 pieces, कुल 1,008 रुपये। क्या मैं ऑर्डर पक्का करूँ?  
-  <sub>tools: `set_order_item`, `read_back_order`</sub>
-- Retailer: हां, 6 pieces Saffola Gold 1 litre, 1,008 रुपये, कृपया पक्का कर दें।
-- **Agent**: आपका ऑर्डर पक्का हो गया है। आपका डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देगा। धन्यवाद, आनंद जी!  
+- Retailer: नहीं, बस वही चाहिए, धन्यवाद।
+- **Agent**: आनंद जी, आपका आर्डर चेक कर लेता हूँ। Saffola Gold 1 litre के 6 pieces, कुल 1,008 रुपये हुए। क्या मैं यह आर्डर पक्का कर दूँ?  
+  <sub>tools: `read_back_order`</sub>
+- Retailer: हां, पक्का कर दीजिए।
+- **Agent**: आपका आर्डर पक्का हो गया है। डिस्ट्रीब्यूटर जल्द ही डिलीवरी कर देगा। धन्यवाद आनंद जी, नमस्कार!  
   <sub>tools: `confirm_order`</sub>
 
 Events: none · Outcome: None
@@ -421,19 +431,19 @@ Events: none · Outcome: None
 ### RX3 · Price question (R003) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Friends Provisions से हो रही है?
-- Retailer: हाँ, मैं Friends Provisions से बोल रहा हूँ।
-- **Agent**: जी, शुक्रिया। क्या आपके पास अभी दो मिनट का समय होगा, ऑर्डर के लिए बात कर सकते हैं?  
+- Retailer: हाँ, यह Friends Provisions है, मैं यहाँ हूँ।
+- **Agent**: शुक्रिया जी! क्या आपके पास ऑर्डर के लिए दो मिनट हैं?  
   <sub>tools: `verify_identity`</sub>
 - Retailer: Parachute 500 ml ka rate kya hai?
-- **Agent**: Parachute Coconut Oil 500 ml का बिलिंग रेट 176 रुपये है। पिछली बार आपने इसके 6 pieces लिए थे, इस बार कितने pieces भेज दूँ?
-- Retailer: 6 pieces भेज दीजिए, धन्यवाद।
-- **Agent**: जी, Parachute 500 ml के 6 pieces मैंने ऐड कर लिए हैं। और क्या लूँ आपके लिए? Saffola Oats या कुछ और?  
+- **Agent**: Parachute 500 ml का बिलिंग रेट 176 रुपये है जी। इस बार इसके कितने pieces भेज दूँ?
+- Retailer: ठीक है, 6 pieces भेज दीजिए।
+- **Agent**: ठीक है, Parachute 500 ml के 6 pieces जोड़ दिए हैं। और कुछ चाहिए? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, एक piece पर 21 रुपये margin है - 6 pieces ट्राई करेंगे?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: नहीं, बस वही, धन्यवाद।
-- **Agent**: जी, तो आपका ऑर्डर है: Parachute Coconut Oil 500 ml के 6 pieces, कुल 1,056 रुपये। क्या मैं इसे कन्फर्म कर दूँ?  
+- Retailer: नहीं, बस Parachute 6 pieces ही चाहिए, धन्यवाद।
+- **Agent**: एक बार ऑर्डर चेक कर लीजिए: Parachute Coconut Oil 500 ml के 6 pieces, कुल 1,056 रुपये। क्या इसे पक्का कर दें?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हां, कृपया कन्फर्म कर दें, धन्यवाद।
-- **Agent**: शुक्रिया। आपका ऑर्डर कन्फर्म हो गया है और डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद! आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देंगे। धन्यवाद!  
+- Retailer: हां, पक्का कर दें, 6 pieces भेज दीजिए।
+- **Agent**: आपका ऑर्डर पक्का हो गया है जी! डिस्ट्रीब्यूटर इसे जल्द ही डिलीवर कर देगा। धन्यवाद, नमस्कार! Order placed successfully.  
   <sub>tools: `confirm_order`, `end_call`</sub>
 
 Events: none · Outcome: order_placed
@@ -442,77 +452,121 @@ Events: none · Outcome: order_placed
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Gupta Stores से हो रही है?
 - Retailer: Haan, Gupta Stores hai, Saffola Gold 1 litre ke 5 aur Parachute 200 ml ke 10 bhej do, jaldi
-- **Agent**: जी गुप्ता जी, Saffola Gold 1 litre के 5 pieces मैंने नोट कर लिए हैं।
+- **Agent**: Saffola Gold 1 litre के 5 litres और Parachute 200 ml के 10 pieces जोड़ दिए हैं। और कुछ चाहिए? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, एक piece पर 21 रुपये margin है - 5 pieces ट्राई करेंगे?  
+  <sub>tools: `verify_identity`, `set_order_item`, `set_order_item`</sub>
+- Retailer: Nahi, bas wahi Saffola Gold 5 litre aur Parachute 10 pieces hi chahiye, dhanyavaad.
+- **Agent**: तो गुप्ता जी, order confirm कर लेते हैं: Saffola Gold 1 litre के 5 packs और Parachute 200 ml के 10 pieces, total 1,680 रुपये। ठीक है?  
+  <sub>tools: `read_back_order`</sub>
+- Retailer: Haan, theek hai, order confirm kar do, jaldi bhej do.
+- **Agent**: आपका आर्डर confirm हो गया है, distributor जल्दी ही deliver कर देगा। धन्यवाद, गुप्ता जी, नमस्कार! I have completed the call and confirmed the order.  
+  <sub>tools: `confirm_order`, `end_call`</sub>
 
-Parachute 200 ml में कौन सा वाला भेजूँ? Coconut oil, Jasmine, या Aloe Vera?  
-  <sub>tools: `verify_identity`, `search_products`, `search_products`, `set_order_item`</sub>
-- Retailer: Coconut oil wala hi bhejo, baaki mat bhejna.
-- **Agent**: Saffola Gold 1 litre के 5 pieces और Parachute Coconut Oil 200 ml के 10 pieces, कुल 1,680 रुपये का आर्डर हुआ है। क्या इसे पक्का करूँ?  
-  <sub>tools: `set_order_item`, `read_back_order`</sub>
-- Retailer: Haan, pakka kar do, jaldi bhej do.
-- **Agent**: आपका आर्डर पक्का हो गया है। डिस्ट्रीब्यूटर जल्द ही डिलीवर कर देगा। धन्यवाद, गुप्ता जी, नमस्कार!  
-  <sub>tools: `confirm_order`</sub>
-
-Events: none · Outcome: None
+Events: none · Outcome: order_placed
 
 ### RX5 · Tamil retailer (R010) - pass
 
 - **Agent**: வணக்கம்! நான் Marico-விலிருந்து அர்ஜுன் பேசுகிறேன். இது Patel Provisions தானா?
-- Retailer: ஆம், இது Patel Provisions, சென்னை.
-- **Agent**: வணக்கம் Patel ji! ஆர்டர் பற்றி பேச உங்களிடம் இரண்டு நிமிடங்கள் இருக்கிறதா?  
-  <sub>tools: `verify_identity`</sub>
-- Retailer: Saffola Gold 5 litre மூன்று பாட்டில்கள் தயவுசெய்து.
-- **Agent**: Saffola Gold 5 litre மூன்று பாட்டில்கள் சேர்த்தாச்சு. கடந்த முறை வாங்கிய Parachute Coconut Oil 1 litre இந்த முறை ஐந்து பீஸ் அனுப்பலாமா?  
-  <sub>tools: `set_order_item`</sub>
-- Retailer: இல்லை, Parachute Coconut Oil இப்போது வேண்டாம்.
-- **Agent**: சரி Patel ji. இந்த முறை Saffola Masala Oats 40 g மூன்று பாக்கெட்டுகள் சேர்த்துக்கொள்ளலாமா? இது ரொம்ப வேகமாக விற்கும் பொருள், நல்ல மார்ஜின் கிடைக்கும்.
-- Retailer: இல்லை, Saffola Masala Oats இப்போது வேண்டாம்.
-- **Agent**: சரி, வேறு ஏதாவது பொருட்கள் வேண்டுமா? அல்லது ஆர்டரை உறுதி செய்து விடலாமா?
-- Retailer: ஆம், தயவு செய்து மீண்டும் உறுதிப்படுத்துங்கள்.
-- **Agent**: உங்கள் ஆர்டரில் Saffola Gold 5 litre மூன்று பாட்டில்கள் சேர்த்துள்ளேன். மொத்த மதிப்பு 2,460 ரூபாய். இதை உறுதி செய்யலாமா?  
-  <sub>tools: `read_back_order`</sub>
-- Retailer: ஆம், தயவு செய்து உறுதிப்படுத்துங்கள்.
-- **Agent**: உங்களது ஆர்டர் உறுதி செய்யப்பட்டது Patel ji! விநியோகஸ்தர் மூலமாக விரைவில் பொருட்கள் வந்துசேரும். நன்றி, வணக்கம்!  
-  <sub>tools: `confirm_order`</sub>
+- Retailer: ஆம், இது Patel Provisions, நான் 3 Saffola Gold 5 litre ஆர்டர் செய்ய விரும்புகிறேன்.
+- **Agent**: நிச்சயமாக, Patel ji, 3 Saffola Gold 5 litre சேர்த்துள்ளேன். வேறு ஏதேனும் தேவையா? Saffola Masala Oats 40 g-ஐ பல கடைகளில் நல்ல வரவேற்பு உள்ளது, ஒரு பாக்கெட்டில் 4 ரூபாய் லாபம் கிடைக்கும் - 3 பாக்கெட்டுகள் முயற்சி செய்யலாமா?  
+  <sub>tools: `verify_identity`, `search_products`, `set_order_item`</sub>
+- Retailer: இல்லை, நன்றி, மற்றவை வேண்டாம்.
+- **Agent**: சரிங்க Patel ji. உங்கள் ஆர்டரை சரிபார்க்கிறேன்:
 
-Events: none · Outcome: None
+3 Saffola Gold 5 litre, மொத்தம் 2,460 ரூபாய். இது சரியாக இருக்கிறதா? இதை உறுதிப்படுத்தலாமா?  
+  <sub>tools: `read_back_order`</sub>
+- Retailer: ஆம், தயவுசெய்து உறுதிப்படுத்துங்கள்.
+- **Agent**: நன்றி Patel ji. உங்கள் ஆர்டர் உறுதி செய்யப்பட்டது, விநியோகஸ்தர் விரைவில் டெலிவரி செய்வார். வணக்கம்! நன்றி Patel ji. உங்கள் ஆர்டர் உறுதி செய்யப்பட்டது, விநியோகஸ்தர் விரைவில் டெலிவரி செய்வார். வணக்கம்!  
+  <sub>tools: `confirm_order`, `end_call`</sub>
+
+Events: none · Outcome: order_placed
 
 ### UP1 · Upsell accepted (R047) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Royal General Store से हो रही है?
-- Retailer: हाँ, मैं Royal General Store, मुंबई से बोल रहा हूँ।
-- **Agent**: बहुत-बहुत धन्यवाद! क्या आपके पास ऑर्डर के लिए दो मिनट का समय है?  
+- Retailer: हाँ, मैं Royal General Store का मालिक हूँ, बताइए क्या चाहिए?
+- **Agent**: शुक्रिया जी! क्या आपके पास दो मिनट हैं, ऑर्डर नोट करवाने के लिए?  
   <sub>tools: `verify_identity`</sub>
-- Retailer: हां, दो मिनट है, बताइए।
-- **Agent**: पिछली बार आपने Parachute Coconut Oil 500 ml के 17 pieces लिए थे, इस बार 12 pieces भेज दूँ?
-- Retailer: नहीं, इस बार मैं 6 pieces ही ले रहा हूँ।
-- **Agent**: ठीक है, 6 pieces जोड़ दिए हैं। वैसे आपके यहाँ महीने में करीब 16 बिकते हैं, तो 6 अगले order से पहले खत्म हो जाएँगे। क्या 12 pieces कर दूँ?  
+- Retailer: हां, दो मिनट हैं, बताइए।
+- **Agent**: पिछली बार आपने Parachute 500 ml के 17 pieces लिए थे, इस बार कितने भेज दूँ?
+- Retailer: ठीक है, इस बार 6 pieces Parachute 500 ml भेज दीजिए।
+- **Agent**: आपके यहाँ महीने में करीब 16 बिकते हैं, 6 अगले order से पहले खत्म हो जाएँगे - 12 कर दूँ?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: हां, ठीक है, 12 pieces Parachute 500 ml भेज दीजिए।
-- **Agent**: Parachute Hair Cream 100 g के इस बार 9 pieces ले लें?  
+- Retailer: हां, 12 pieces Parachute 500 ml भेज दीजिए।
+- **Agent**: और कुछ चाहिए? वैसे आपके जैसी 58% दुकानें Nihar Naturals Coconut Oil 500 ml रखती हैं, एक piece पर 37 रुपये margin है - 4 pieces ट्राई करेंगे?  
   <sub>tools: `set_order_item`</sub>
-- Retailer: नहीं, हमें सिर्फ Parachute 500 ml चाहिए।
-- **Agent**: आपका ऑर्डर यह है: Parachute Coconut Oil 500 ml के 12 pieces, कुल मूल्य 2,112 रुपये। क्या मैं इसे पक्का कर दूँ?  
+- Retailer: नहीं, बस Parachute 500 ml ही चाहिए।
+- **Agent**: तो आपका ऑर्डर है: Parachute Coconut Oil 500 ml के 12 pieces, कुल 2,112 रुपये। क्या इसे पक्का करूँ?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हां, ठीक है।
-- **Agent**: आपका ऑर्डर पक्का हो गया है! distributor जल्दी ही डिलीवर कर देगा। धन्यवाद, नमस्कार! धन्यवाद!  
-  <sub>tools: `confirm_order`, `end_call`</sub>
+- Retailer: हां, पक्का करिए।
+- **Agent**: आपका ऑर्डर पक्का हो गया है! डिस्ट्रीब्यूटर द्वारा आपका ऑर्डर जल्द ही डिलीवर कर दिया जाएगा। शुक्रिया, नमस्कार!  
+  <sub>tools: `confirm_order`</sub>
 
-Events: upsell_offered, upsell_accepted · Outcome: order_placed
+Events: upsell_offered, upsell_accepted · Outcome: None
 
 ### UP2 · Upsell declined (R047) - pass
 
 - **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Royal General Store से हो रही है?
-- Retailer: हां, Royal General Store है, मुंबई। मैं 6 Parachute 500 ml का ऑर्डर देना चाहता हूँ।
-- **Agent**: आपके यहाँ महीने में करीब 16 Parachute 500 ml बिकते हैं, 6 तो जल्दी खत्म हो जाएँगे - 12 कर दूँ?  
-  <sub>tools: `verify_identity`, `search_products`, `set_order_item`</sub>
-- Retailer: नहीं, इस बार 6 ही पर्याप्त हैं, धन्यवाद।
-- **Agent**: Nihar Naturals Coconut Oil 500 ml के 4 pieces रख लें? दूसरे दुकानदारों के पास भी काफी बिकता है।
-- Retailer: नहीं, सिर्फ Parachute 6 ही चाहिए, Nihar नहीं चाहिए।
-- **Agent**: Parachute Coconut Oil 500 ml के 6 pieces, कुल 1,056 रुपये। क्या इसे पक्का कर दें?  
+- Retailer: हाँ, यह Royal General Store है, मैं बात कर रहा हूँ।
+- **Agent**: शुक्रिया जी! क्या आपके पास ऑर्डर के लिए दो मिनट हैं?  
+  <sub>tools: `verify_identity`</sub>
+- Retailer: हां, दो मिनट हैं, बताइए।
+- **Agent**: पिछली बार आपने Parachute Coconut Oil 500 ml के 17 pieces लिए थे, इस बार कितने भेज दूँ?
+- Retailer: Parachute 500 ml के 6 pieces भेज दीजिए, बस यही चाहिए।
+- **Agent**: Parachute Coconut Oil 500 ml के 6 pieces जोड़ दिए हैं। आपके यहाँ महीने में 16 बिकते हैं, 6 जल्दी खत्म हो जाएँगे — क्या 12 pieces कर दूँ?  
+  <sub>tools: `set_order_item`</sub>
+- Retailer: नहीं, इस बार 6 ही पर्याप्त हैं।
+- **Agent**: ठीक है, 6 pieces ही रहने देते हैं। 
+
+आपका ऑर्डर है: Parachute Coconut Oil 500 ml के 6 pieces, कुल 1,056 रुपये। क्या मैं इसे कन्फर्म कर दूँ?  
   <sub>tools: `read_back_order`</sub>
-- Retailer: हां, पक्का कर दें।
-- **Agent**: आपका ऑर्डर पक्का हो गया है, distributor जल्द ही डिलीवर कर देगा। धन्यवाद, नमस्कार!  
+- Retailer: हाँ, कन्फर्म कर दीजिए।
+- **Agent**: आपका ऑर्डर कन्फर्म हो गया है। डिस्ट्रीब्यूटर जल्द ही डिलीवरी कर देंगे। धन्यवाद और आपका दिन शुभ हो!  
+  <sub>tools: `confirm_order`, `end_call`</sub>
+
+Events: upsell_offered · Outcome: order_placed
+
+### MEM1 · Remembers an order placed earlier (R002) - pass
+
+- **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Modern Kirana Store से हो रही है?
+- Retailer: हाँ, Modern Kirana Store है, मैं ही हूँ।
+- **Agent**: शुक्रिया जी! आज जो Saffola Oats और Nihar का order दिया था, वो रास्ते में है। क्या आपके पास दो मिनट हैं?  
+  <sub>tools: `verify_identity`</sub>
+- Retailer: हां, दो मिनट हैं।
+- **Agent**: पिछली बार आपने Saffola Peanut Butter 340 g के 3 pieces लिए थे, इस बार कितने भेज दूँ?
+- Retailer: नहीं, मैं सिर्फ Parachute Advansed Aloe Vera 200 ml के 10 pieces चाहता हूँ।
+- **Agent**: Parachute Advansed Aloe Vera 200 ml के 10 pieces add कर दिए हैं। और कुछ चाहिए? वैसे आपके जैसी कई दुकानें Livon Serum 50 ml रखती हैं, इस पर 21 रुपये margin है - 5 pieces ट्राई करेंगे?  
+  <sub>tools: `set_order_item`</sub>
+- Retailer: नहीं, बस वही 10 pieces Parachute Advansed Aloe Vera चाहिए, धन्यवाद।
+- **Agent**: Parachute Advansed Aloe Vera 200 ml के 10 pieces, total 1,000 रुपये हो गए। क्या यह ठीक है?  
+  <sub>tools: `read_back_order`</sub>
+- Retailer: हाँ, ठीक है।
+- **Agent**: आपका order confirm हो गया है! distributor जल्दी ही deliver कर देगा। धन्यवाद, नमस्कार! धन्यवाद!  
+  <sub>tools: `confirm_order`, `end_call`</sub>
+
+Events: none · Outcome: order_placed
+
+### MEM2 · Called before the agreed callback time (R004) - pass
+
+- **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Anand Traders से हो रही है?
+- Retailer: हाँ, Anand Traders है, अभी व्यस्त हूँ, कृपया 5 बजे बाद कॉल करें।
+- **Agent**: ठीक है आनंद जी, मैं आपको आज शाम 5 बजे के बाद कॉल करता हूँ। धन्यवाद! The call is ended. जी, धन्यवाद।  
+  <sub>tools: `schedule_callback`, `end_call`</sub>
+
+Events: callback · Outcome: callback_scheduled
+
+### MEM3 · Follows up an earlier complaint (R041) - pass
+
+- **Agent**: नमस्ते! मैं Marico से अर्जुन बोल रहा हूँ। क्या मेरी बात Ganesh Provision Store से हो रही है?
+- Retailer: हाँ, Ganesh Provision Store है, पिछली डिलीवरी में Parachute 500 ml के 8 पैकेट मिले थे, क्या हुआ?
+- **Agent**: आपकी शॉर्ट डिलीवरी की शिकायत (ticket number TKT-C58492) सेल्स ऑफिसर के पास है, वो 24 घंटे में आपको कॉल करेंगे। क्या ऑर्डर के लिए 2 मिनट समय है?  
+  <sub>tools: `verify_identity`</sub>
+- Retailer: हाँ, दो मिनट ठीक है।
+- **Agent**: धन्यवाद जी! पिछली बार आपने Saffola Oats 500 g के 11 pieces लिए थे, इस बार कितने भेज दूँ?
+- Retailer: Parachute Coconut Oil 500 ml के 10 पैकेट चाहिए, बाकी कुछ नहीं।
+- **Agent**: Parachute Coconut Oil 500 ml के 10 pieces हैं, जिनका कुल मूल्य 1,760 रुपये है। क्या मैं यह ऑर्डर कन्फर्म कर दूँ?  
+  <sub>tools: `search_products`, `set_order_item`, `read_back_order`</sub>
+- Retailer: हां, ठीक है।
+- **Agent**: धोखा न दें, ऑर्डर कन्फर्म हो गया है। आपका ऑर्डर नंबर ORD-20261120-R041-D93D है। डिस्ट्रीब्यूटर जल्द ही डिलीवर कर देगा। शुक्रिया, नमस्कार!  
   <sub>tools: `confirm_order`</sub>
 
-Events: upsell_offered · Outcome: None
+Events: none · Outcome: None
