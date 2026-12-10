@@ -50,6 +50,9 @@ At 5 lakh outlets a day the system needs about 4,500 concurrent call channels at
 | Order confirmation | Full read-back with total; confirmation accepted only for the latest read-back; stock re-validated at confirmation | CS04, CS17 |
 | Structured output | JSON order record: order id, retailer, distributor, lines, billing prices, totals, confirmation evidence (the retailer's own words), change log | `outputs/orders/` |
 | Exception handling | Callback scheduling, complaint ticket and escalation, human hand-off, DNC, discount requests logged (never granted), market insights captured | CS02, CS06, CS08–CS10, CS16, CS19 |
+| Product, price and pack questions | Answered from the catalogue: billing price (MRP only if asked), pack sizes, what is in stock at the mapped distributor | RX3 |
+| Cross-sell and upsell | One cross-sell per call, validated against the shop's own history; a one-time quantity upsell decided in code when the retailer asks for under 75% of what their own sales need, and a "no" is final; never more than two suggestions a call | CS14, UP1, UP2 |
+| Current stock and needs | The planner estimates what is left on the shop's shelf before the call; the agent asks what is running low and leads with what is due | Call brief tab |
 | Memory of earlier calls | Each call starts from the shop's saved call records: items ordered earlier this cycle are not pitched again, a declined upsell is not repeated, and code picks the one thing to mention first (an order on its way, an open ticket, the agreed callback time, an order left unconfirmed). Released to the agent only after the identity check. | Call brief tab → *Earlier calls*; queue badges; MEM1–MEM3 |
 
 ## 3. Product and technology architecture

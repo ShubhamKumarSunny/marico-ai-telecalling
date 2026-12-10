@@ -20,6 +20,19 @@ Everything runs on **free API tiers** (Google AI Studio key; no card).
 | [`docs/scenario_results.md`](docs/scenario_results.md) | The same cards on the typed path |
 | [`docs/demo_runbook.md`](docs/demo_runbook.md) | How to run the live demo |
 
+Where each item in the brief is answered:
+
+| The brief asks for | Where it is |
+|---|---|
+| A. Working prototype | This repository (`app/`, `web/`); see *Run it* below |
+| B. Product and technology architecture: voice interface, speech-to-text, text-to-speech, language model, conversation logic, recommendation engine, data integration | Solution Presentation slides 3–4; `docs/solution.md` §3 |
+| B. Roadmap to scale to 5 lakh outlets called in a day | Scalability Approach (all 3 slides); `docs/solution.md` §6 |
+| C. Business logic: when to call, what and how much to recommend, when to cross-sell, when to escalate | `docs/solution.md` §4.1–4.5 |
+| D. Business impact: engagement, productivity, conversion, order value, assortment, cost per order | `docs/solution.md` §5; Scalability Approach slide 2 |
+| E. Future roadmap to production | `docs/solution.md` §7; Solution Presentation slide 5 (today → next) |
+| The 12 functional requirements | `docs/solution.md` §2, each with where to see it in the console |
+| The six surprise scenarios | Cards CS05, CS03, CS06, CS04, CS07 and SX6 in the scenario results |
+
 ## Run it (2 minutes)
 
 ```bash
